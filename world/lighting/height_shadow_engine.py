@@ -28,6 +28,7 @@ class VectorizedHeightShadowEngine:
         highlight_intensity: int,
         ambient_rgb: Tuple[int, int, int],
         neutral_exposure: float = 0.85,
+        cloud_shadow_mask: Optional[NDArray[np.float32]] = None,
     ) -> pygame.Surface:
         """Evaluates 3D solar dot-product shading and ambient tinting."""
         grid_h, grid_w = gx_matrix.shape
@@ -60,6 +61,14 @@ class VectorizedHeightShadowEngine:
         cls._illum_buffer.fill(base_exp)
         cls._illum_buffer += hl_ratio
         cls._illum_buffer -= sh_ratio
+
+        if (
+            cloud_shadow_mask is not None
+            and cloud_shadow_mask.shape == (grid_h, grid_w)
+        ):
+            atten = 1.0 - (cloud_shadow_mask * np.float32(direct_weight))
+            cls._illum_buffer *= atten
+
         np.clip(cls._illum_buffer, 0.0, 1.0, out=cls._illum_buffer)
 
         amb_r, amb_g, amb_b = ambient_rgb

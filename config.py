@@ -4,8 +4,8 @@ from typing import Tuple
 
 # ------ Display & Resolution Settings ------
 APP_TITLE: str = "PyNoiseBlend - Procedural Terrain Studio"  # title
-SCREEN_WIDTH: int = 1760  # pixels
-SCREEN_HEIGHT: int = 990  # pixels
+SCREEN_WIDTH: int = 1440  # pixels
+SCREEN_HEIGHT: int = 810  # pixels
 FPS: int = 60  # hertz
 BACKGROUND_COLOR: Tuple[int, int, int] = (255, 255, 255)  # rgb
 
@@ -90,6 +90,61 @@ LIGHT_DAY_CYCLE_MAX: float = 300.0  # seconds
 LIGHT_DAY_CYCLE_STEP: float = 5.0  # seconds
 LIGHT_INTENSITY_RATE: float = 120.0  # rate/sec
 
+# ------ Atmosphere & Ocean Studio Rates & Clamps ------
+ATMO_CLOUD_SCALE_MIN: float = 60.0  # pixels
+ATMO_CLOUD_SCALE_MAX: float = 2000.0  # pixels
+ATMO_CLOUD_SCALE_RATE: float = 220.0  # px/sec
+ATMO_COVERAGE_MIN: float = 0.0  # fraction
+ATMO_COVERAGE_MAX: float = 1.0  # fraction
+ATMO_COVERAGE_RATE: float = 0.40  # rate/sec
+ATMO_SHARPNESS_MIN: float = 0.5  # multiplier
+ATMO_SHARPNESS_MAX: float = 15.0  # multiplier
+ATMO_SHARPNESS_RATE: float = 3.5  # rate/sec
+ATMO_OPACITY_MIN: float = 0.0  # fraction
+ATMO_OPACITY_MAX: float = 1.0  # fraction
+ATMO_OPACITY_RATE: float = 0.40  # rate/sec
+ATMO_SELF_SHADE_MIN: float = 0.0  # fraction
+ATMO_SELF_SHADE_MAX: float = 1.0  # fraction
+ATMO_SELF_SHADE_RATE: float = 0.50  # rate/sec
+ATMO_WIND_SPEED_MIN: float = 0.0  # px/sec
+ATMO_WIND_SPEED_MAX: float = 200.0  # px/sec
+ATMO_WIND_SPEED_RATE: float = 80.0  # rate/sec
+ATMO_WIND_ANGLE_RATE: float = 90.0  # deg/sec
+ATMO_ALTITUDE_MIN: float = 10.0  # pixels
+ATMO_ALTITUDE_MAX: float = 300.0  # pixels
+ATMO_ALTITUDE_RATE: float = 120.0  # rate/sec
+ATMO_SHADOW_STR_MIN: float = 0.0  # fraction
+ATMO_SHADOW_STR_MAX: float = 1.0  # fraction
+ATMO_SHADOW_STR_RATE: float = 0.50  # rate/sec
+ATMO_WEIGHT_MIN: float = 0.0  # fraction
+ATMO_WEIGHT_MAX: float = 1.0  # fraction
+ATMO_WEIGHT_RATE: float = 0.40  # rate/sec
+ATMO_MAX_SHADOW_OFFSET: float = 180.0  # pixels
+ATMO_WATER_LEVEL_MIN: float = 0.0  # height
+ATMO_WATER_LEVEL_MAX: float = 0.90  # height
+ATMO_WATER_LEVEL_RATE: float = 0.30  # rate/sec
+ATMO_WAVE_SPEED_MIN: float = 0.0  # multiplier
+ATMO_WAVE_SPEED_MAX: float = 10.0  # multiplier
+ATMO_WAVE_SPEED_RATE: float = 2.0  # rate/sec
+ATMO_FOAM_STR_MIN: float = 0.0  # fraction
+ATMO_FOAM_STR_MAX: float = 1.0  # fraction
+ATMO_FOAM_STR_RATE: float = 0.50  # rate/sec
+ATMO_FOAM_WIDTH_MIN: float = 0.005  # height
+ATMO_FOAM_WIDTH_MAX: float = 0.120  # height
+ATMO_FOAM_WIDTH_RATE: float = 0.030  # rate/sec
+ATMO_SURF_FREQ_MIN: float = 60.0  # frequency
+ATMO_SURF_FREQ_MAX: float = 320.0  # frequency
+ATMO_SURF_FREQ_RATE: float = 80.0  # rate/sec
+ATMO_SWASH_WIDTH_MIN: float = 0.05  # fraction
+ATMO_SWASH_WIDTH_MAX: float = 0.85  # fraction
+ATMO_SWASH_WIDTH_RATE: float = 0.35  # rate/sec
+ATMO_SWASH_STR_MIN: float = 0.0  # fraction
+ATMO_SWASH_STR_MAX: float = 1.0  # fraction
+ATMO_SWASH_STR_RATE: float = 0.50  # rate/sec
+ATMO_CLOUD_SURF_MIN: float = 0.0  # fraction
+ATMO_CLOUD_SURF_MAX: float = 1.0  # fraction
+ATMO_CLOUD_SURF_RATE: float = 0.50  # rate/sec
+
 # ------ Camera Navigation Settings ------
 TEST_PAN_SPEED: float = 400.0  # px/sec
 
@@ -97,6 +152,7 @@ TEST_PAN_SPEED: float = 400.0  # px/sec
 ACTIVE_CHUNK_PROFILE: str = "PERFORMANT"  # profile
 ACTIVE_WORLD_PROFILE: str = "SIMPLEX"  # profile
 ACTIVE_LIGHTING_PROFILE: str = "DEFAULT"  # profile
+ACTIVE_ATMOSPHERE_PROFILE: str = "CLEAR_SKIES"  # profile
 
 # ------ Interface Colors ------
 COLOR_BG: Tuple[int, int, int] = (15, 15, 20)  # rgb

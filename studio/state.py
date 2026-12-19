@@ -9,6 +9,10 @@ import config
 from core.formulas import FORMULA_CATALOG, PRESETS_2D, FormulaPreset, Preset2D
 from studio.matrix_tuner import ROW_WORLD_SEED
 from utils.noise.noise_generator import NoiseGenerator, NoiseProfile
+from world.atmosphere.atmosphere_profile import (
+    AtmosphereProfile,
+    AtmosphereProfileLoader,
+)
 from world.chunks.chunk_profile import ChunkProfile, ChunkProfileLoader
 from world.chunks.world_profile import WorldProfile, WorldProfileLoader
 from world.lighting.lighting_profile import (
@@ -101,6 +105,40 @@ class StudioState:
     )
     light_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
 
+    selected_atmo_row: int = 2
+    atmo_clouds_enabled: bool = True
+    atmo_shadows_enabled: bool = True
+    atmo_water_enabled: bool = True
+    atmo_sub_sample: int = 4
+    atmo_water_sub_sample: int = 2
+    atmo_cloud_scale: float = 380.0
+    atmo_cloud_octaves: int = 2
+    atmo_coverage: float = 0.36
+    atmo_sharpness: float = 6.2
+    atmo_opacity: float = 0.88
+    atmo_self_shade: float = 0.72
+    atmo_wind_speed: float = 28.0
+    atmo_wind_angle_deg: float = 35.0
+    atmo_altitude: float = 85.0
+    atmo_shadow_strength: float = 0.55
+    atmo_moisture_weight: float = 0.22
+    atmo_uplift_weight: float = 0.16
+    atmo_water_level: float = 0.15
+    atmo_wave_speed: float = 2.2
+    atmo_foam_strength: float = 0.70
+    atmo_foam_width: float = 0.032
+    atmo_surf_freq: float = 185.0
+    atmo_swash_width: float = 0.38
+    atmo_swash_strength: float = 0.55
+    atmo_cloud_surf: float = 0.45
+    atmo_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
+
+    atmosphere_profiles: Dict[str, AtmosphereProfile] = field(
+        default_factory=AtmosphereProfileLoader.load_profiles
+    )
+    atmosphere_keys: List[str] = field(default_factory=list)
+    active_atmosphere_index: int = 0
+
     lighting_profiles: Dict[str, LightingProfile] = field(
         default_factory=LightingProfileLoader.load_profiles
     )
@@ -142,6 +180,7 @@ class StudioState:
         self.noise_keys = list(self.default_noise_profiles.keys())
         self.world_keys = list(self.world_profiles.keys())
         self.lighting_keys = list(self.lighting_profiles.keys())
+        self.atmosphere_keys = list(self.atmosphere_profiles.keys())
 
         self.working_noise_profiles = {
             k: v.clone() for k, v in self.default_noise_profiles.items()
@@ -163,6 +202,12 @@ class StudioState:
                 config.ACTIVE_LIGHTING_PROFILE
             )
         self.reset_lighting_tuning()
+
+        if config.ACTIVE_ATMOSPHERE_PROFILE in self.atmosphere_keys:
+            self.active_atmosphere_index = self.atmosphere_keys.index(
+                config.ACTIVE_ATMOSPHERE_PROFILE
+            )
+        self.reset_atmosphere_tuning()
 
     @property
     def formula(self) -> FormulaPreset:
@@ -219,8 +264,14 @@ class StudioState:
         return self.lighting_profiles[key]
 
     @property
+    def active_atmosphere_profile(self) -> AtmosphereProfile:
+        """Returns currently active AtmosphereProfile preset."""
+        key = self.atmosphere_keys[self.active_atmosphere_index]
+        return self.atmosphere_profiles[key]
+
+    @property
     def active_light_world_label(self) -> str:
-        """Returns display label for the active Mode 5 world source."""
+        """Returns display label for the active Mode 5/6 world source."""
         if self.light_world_source_index == 0:
             return "MODE 4 (LIVE)"
         idx = (self.light_world_source_index - 1) % len(self.world_keys)
@@ -402,8 +453,15 @@ class StudioState:
         ) % len(self.lighting_keys)
         self.reset_lighting_tuning()
 
+    def cycle_atmosphere_profile(self, direction: int) -> None:
+        """Cycles active atmosphere preset forward or backward."""
+        self.active_atmosphere_index = (
+            self.active_atmosphere_index + direction
+        ) % len(self.atmosphere_keys)
+        self.reset_atmosphere_tuning()
+
     def cycle_light_world_source(self, direction: int) -> None:
-        """Cycles Mode 5 world source between Mode 4 Live and YAML builds."""
+        """Cycles Mode 5/6 world source between Mode 4 and YAML builds."""
         total = 1 + len(self.world_keys)
         self.light_world_source_index = (
             self.light_world_source_index + direction
@@ -427,11 +485,40 @@ class StudioState:
         self.light_preset_transforms.clear()
         self.light_time_dirty = True
 
+    def reset_atmosphere_tuning(self) -> None:
+        """Restores Mode 6 atmosphere parameters from active preset."""
+        ap = self.active_atmosphere_profile
+        self.atmo_clouds_enabled = ap.clouds_enabled
+        self.atmo_shadows_enabled = ap.cloud_shadows_enabled
+        self.atmo_water_enabled = ap.water_enabled
+        self.atmo_sub_sample = ap.cloud_sub_sample
+        self.atmo_water_sub_sample = ap.water_sub_sample
+        self.atmo_cloud_scale = ap.cloud_scale
+        self.atmo_cloud_octaves = ap.cloud_octaves
+        self.atmo_coverage = ap.cloud_coverage
+        self.atmo_sharpness = ap.cloud_sharpness
+        self.atmo_opacity = ap.cloud_opacity
+        self.atmo_self_shade = ap.cloud_self_shade
+        self.atmo_wind_speed = ap.wind_speed
+        self.atmo_wind_angle_deg = ap.wind_angle_deg
+        self.atmo_altitude = ap.cloud_altitude
+        self.atmo_shadow_strength = ap.cloud_shadow_strength
+        self.atmo_moisture_weight = ap.moisture_weight
+        self.atmo_uplift_weight = ap.uplift_weight
+        self.atmo_water_level = ap.water_level
+        self.atmo_wave_speed = ap.wave_speed
+        self.atmo_foam_strength = ap.shore_foam_strength
+        self.atmo_foam_width = ap.shore_foam_width
+        self.atmo_surf_freq = ap.shore_wave_freq
+        self.atmo_swash_width = ap.shore_swash_width
+        self.atmo_swash_strength = ap.shore_swash_strength
+        self.atmo_cloud_surf = ap.cloud_surf_boost
+
     def get_light_preset_transform(
         self,
         preset_key: str,
     ) -> Tuple[float, float, float]:
-        """Returns (zoom_ratio, offset_x, offset_y) for a Mode 5 preset."""
+        """Returns (zoom_ratio, offset_x, offset_y) for a Mode 5/6 preset."""
         return self.light_preset_transforms.get(preset_key, (1.0, 0.0, 0.0))
 
     def scale_light_preset(
@@ -439,7 +526,7 @@ class StudioState:
         preset_key: str,
         factor: float,
     ) -> None:
-        """Scales a Mode 5 world preset proportionally around camera."""
+        """Scales a Mode 5/6 world preset proportionally around camera."""
         wp = self.world_profiles.get(preset_key)
         if wp is None:
             return
@@ -531,6 +618,7 @@ class StudioState:
         self.channel_hitboxes.clear()
         self.matrix_hitboxes.clear()
         self.light_hitboxes.clear()
+        self.atmo_hitboxes.clear()
         self.cancel_seed_editing()
 
         if mode in (3, 4):
@@ -538,6 +626,8 @@ class StudioState:
             self.selected_matrix_col = 0
         elif mode == 5:
             self.selected_light_row = 2
+        elif mode == 6:
+            self.selected_atmo_row = 2
 
         if mode == 1 and self.preset_2d.composite_index < 0:
             self.composite_index = 0

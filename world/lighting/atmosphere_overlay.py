@@ -51,6 +51,150 @@ class AtmosphereOverlayManager:
         self._fb_source_ref = None
         self._fb_grid = None
 
+    def get_ambient_rgb(self) -> Tuple[int, int, int]:
+        """Returns current time-of-day ambient RGB tint tuple."""
+        return AmbientPaletteResolver.resolve_ambient_color(
+            self.clock.normalized_time, self.profile
+        )
+
+    def sample_overlay_state(
+        self,
+        target_surface: pygame.Surface,
+        focus_x: float,
+        focus_y: float,
+        chunk_manager: ChunkManager,
+        sub_sample_override: Optional[int] = None,
+        tile_size: int = 0,
+        fallback_field: Optional[NDArray[np.float32]] = None,
+        fallback_origin: Tuple[float, float] = (0.0, 0.0),
+        fallback_step: float = 1.0,
+    ) -> Tuple[
+        NDArray[np.float32],
+        NDArray[np.float32],
+        NDArray[np.float32],
+        float,
+        float,
+        float,
+        int,
+        int,
+    ]:
+        """Samples gx, gy, elevation and grid alignment in one pass."""
+        fallback = self._resolve_fallback_grid(
+            fallback_field, fallback_origin, fallback_step
+        )
+        surf_w, surf_h = target_surface.get_size()
+
+        if tile_size > 1:
+            snapped_ox, snapped_oy, shift_x, shift_y = (
+                self._compute_tile_snap(
+                    focus_x, focus_y, surf_w, surf_h, tile_size
+                )
+            )
+            gx, gy, elev = self.sampler.sample_tile_state(
+                snapped_ox=snapped_ox,
+                snapped_oy=snapped_oy,
+                view_w=surf_w,
+                view_h=surf_h,
+                chunk_manager=chunk_manager,
+                tile_size=tile_size,
+                fallback=fallback,
+                include_elev=True,
+            )
+            ox = snapped_ox + (0.5 * float(tile_size))
+            oy = snapped_oy + (0.5 * float(tile_size))
+            return gx, gy, elev, ox, oy, float(tile_size), shift_x, shift_y
+
+        eff_sub = (
+            int(sub_sample_override)
+            if sub_sample_override is not None
+            else self.profile.lightmap_sub_sample
+        )
+        eff_sub = max(1, eff_sub)
+        target_w = max(2, surf_w // eff_sub)
+        target_h = max(2, surf_h // eff_sub)
+
+        gx, gy, elev = self.sampler.sample_viewport_state(
+            focus_x=focus_x,
+            focus_y=focus_y,
+            view_w=surf_w,
+            view_h=surf_h,
+            chunk_manager=chunk_manager,
+            target_w=target_w,
+            target_h=target_h,
+            fallback=fallback,
+            include_elev=True,
+        )
+        ox = focus_x - (float(surf_w) / 2.0)
+        oy = focus_y - (float(surf_h) / 2.0)
+        step = float(max(1, surf_w - 1)) / float(max(1, target_w - 1))
+        return gx, gy, elev, ox, oy, step, 0, 0
+
+    def sample_water_elevation(
+        self,
+        target_surface: pygame.Surface,
+        focus_x: float,
+        focus_y: float,
+        chunk_manager: ChunkManager,
+        sub_sample: int,
+        fallback_field: Optional[NDArray[np.float32]] = None,
+        fallback_origin: Tuple[float, float] = (0.0, 0.0),
+        fallback_step: float = 1.0,
+    ) -> NDArray[np.float32]:
+        """Samples viewport elevation at independent water sub-sample."""
+        fallback = self._resolve_fallback_grid(
+            fallback_field, fallback_origin, fallback_step
+        )
+        surf_w, surf_h = target_surface.get_size()
+        eff_sub = max(1, int(sub_sample))
+        target_w = max(2, surf_w // eff_sub)
+        target_h = max(2, surf_h // eff_sub)
+
+        return self.sampler.sample_viewport_elevation(
+            focus_x=focus_x,
+            focus_y=focus_y,
+            view_w=surf_w,
+            view_h=surf_h,
+            chunk_manager=chunk_manager,
+            target_w=target_w,
+            target_h=target_h,
+            fallback=fallback,
+        )
+
+    def render_lightmap(
+        self,
+        target_surface: pygame.Surface,
+        gx: NDArray[np.float32],
+        gy: NDArray[np.float32],
+        azimuth_deg: float,
+        altitude_deg: float,
+        steepness: float,
+        ambient_ratio: float,
+        neutral_exposure: float,
+        tile_size: int = 0,
+        shift_x: int = 0,
+        shift_y: int = 0,
+        shadow_intensity: Optional[int] = None,
+        highlight_intensity: Optional[int] = None,
+        cloud_shadow_mask: Optional[NDArray[np.float32]] = None,
+    ) -> None:
+        """Computes lightmap from gradients and blends via BLEND_MULT."""
+        self._render_from_gradients(
+            target_surface=target_surface,
+            gx=gx,
+            gy=gy,
+            azimuth_deg=azimuth_deg,
+            altitude_deg=altitude_deg,
+            steepness=steepness,
+            ambient_ratio=ambient_ratio,
+            neutral_exposure=neutral_exposure,
+            tile_size=tile_size,
+            shift_x=shift_x,
+            shift_y=shift_y,
+            shadow_intensity=shadow_intensity,
+            highlight_intensity=highlight_intensity,
+            cloud_shadow_mask=cloud_shadow_mask,
+        )
+
     def draw_overlay(
         self,
         target_surface: pygame.Surface,
@@ -69,6 +213,7 @@ class AtmosphereOverlayManager:
         fallback_step: float = 1.0,
         shadow_intensity: Optional[int] = None,
         highlight_intensity: Optional[int] = None,
+        cloud_shadow_mask: Optional[NDArray[np.float32]] = None,
     ) -> None:
         """Computes and blits the unified lightmap via BLEND_MULT."""
         fallback = self._resolve_fallback_grid(
@@ -127,6 +272,7 @@ class AtmosphereOverlayManager:
             shift_y=shift_y,
             shadow_intensity=shadow_intensity,
             highlight_intensity=highlight_intensity,
+            cloud_shadow_mask=cloud_shadow_mask,
         )
 
     def draw_overlay_from_field(
@@ -145,6 +291,7 @@ class AtmosphereOverlayManager:
         field_origin: Tuple[float, float] = (0.0, 0.0),
         shadow_intensity: Optional[int] = None,
         highlight_intensity: Optional[int] = None,
+        cloud_shadow_mask: Optional[NDArray[np.float32]] = None,
     ) -> None:
         """Computes and blits lightmap directly from a scrub heightfield."""
         gx_scaled, gy_scaled = self._compute_field_gradients(
@@ -160,6 +307,7 @@ class AtmosphereOverlayManager:
             origin_x=field_origin[0],
             origin_y=field_origin[1],
             step_scale=float(max(1.0, step_scale)),
+            elev=field,
         )
 
         shift_x, shift_y = 0, 0
@@ -183,6 +331,7 @@ class AtmosphereOverlayManager:
             shift_y=shift_y,
             shadow_intensity=shadow_intensity,
             highlight_intensity=highlight_intensity,
+            cloud_shadow_mask=cloud_shadow_mask,
         )
 
     def _resolve_fallback_grid(
@@ -212,6 +361,7 @@ class AtmosphereOverlayManager:
             origin_x=origin[0],
             origin_y=origin[1],
             step_scale=float(max(1.0, step_scale)),
+            elev=field,
         )
         return self._fb_grid
 
@@ -230,13 +380,10 @@ class AtmosphereOverlayManager:
         shift_y: int = 0,
         shadow_intensity: Optional[int] = None,
         highlight_intensity: Optional[int] = None,
+        cloud_shadow_mask: Optional[NDArray[np.float32]] = None,
     ) -> None:
         """Runs shadow engine and blits scaled lightmap onto target."""
-        ambient_rgb: Tuple[int, int, int] = (
-            AmbientPaletteResolver.resolve_ambient_color(
-                self.clock.normalized_time, self.profile
-            )
-        )
+        ambient_rgb = self.get_ambient_rgb()
         eff_sh = (
             self.profile.shadow_intensity
             if shadow_intensity is None
@@ -258,6 +405,7 @@ class AtmosphereOverlayManager:
             highlight_intensity=eff_hl,
             ambient_rgb=ambient_rgb,
             neutral_exposure=neutral_exposure,
+            cloud_shadow_mask=cloud_shadow_mask,
         )
         self._blit_lightmap(
             target_surface,

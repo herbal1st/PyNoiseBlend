@@ -120,6 +120,7 @@ class BaseRenderer:
             ("[3] Raw Noise", 3),
             ("[4] World Map", 4),
             ("[5] Lighting", 5),
+            ("[6] Atmosphere", 6),
         )
         prefix_surf = self.font.render(
             "STUDIO: ", True, config.COLOR_HUD_TEXT_ACTIVE
@@ -149,21 +150,25 @@ class BaseRenderer:
         extra_ctrl: str,
     ) -> str:
         """Formats context-sensitive control hints for the active mode."""
-        if active_mode == 5:
+        if active_mode in (5, 6):
             tab_str = "[TAB]: World | "
         elif active_mode in (1, 2, 4):
             tab_str = "[TAB]: Formula | "
         else:
             tab_str = ""
 
-        build_str = (
-            "[B]: Light | "
-            if active_mode == 5
-            else ("[B]: Build | " if active_mode in (3, 4) else "")
-        )
+        if active_mode == 6:
+            build_str = "[B]: Atmo | "
+        elif active_mode == 5:
+            build_str = "[B]: Light | "
+        elif active_mode in (3, 4):
+            build_str = "[B]: Build | "
+        else:
+            build_str = ""
+
         persp_str = "[P]: Persp | " if active_mode == 2 else ""
         base_ctrl = (
-            f"[1-5]: View | {tab_str}{build_str}"
+            f"[1-6]: View | {tab_str}{build_str}"
             f"[LMB/RMB/Arrows]: Nav/Zoom (+SHIFT: Layer) | "
             f"[SPACE]: Step | [C/I]: Palette | {persp_str}"
             f"[N]: Net | [R]: Reset"
