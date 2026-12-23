@@ -1,10 +1,17 @@
 """Mode 1 and Mode 2 wave channel focus, offset shifting, and scaling."""
 
 from typing import TYPE_CHECKING, List, Tuple
-import config
 
 if TYPE_CHECKING:
     from studio.state import StudioState
+
+CYCLE_ZOOM_RATE: float = 0.75
+_BASE_MIN_CYCLES: float = 1.0
+_BASE_MAX_CYCLES: float = 100.0
+_RELIEF_MIN_CYCLES: float = 0.5
+_RELIEF_MAX_CYCLES: float = 30.0
+_CRUST_MIN_CYCLES: float = 0.25
+_CRUST_MAX_CYCLES: float = 20.0
 
 
 def get_valid_channels(state: "StudioState") -> Tuple[int, ...]:
@@ -36,7 +43,7 @@ def get_valid_channels(state: "StudioState") -> Tuple[int, ...]:
 
 
 def move_channel_focus(state: "StudioState", direction: int) -> None:
-    """Moves focus vertically between channels and budget, or across panels."""
+    """Moves focus vertically between channels and budget, or panels."""
     if state.active_mode == 2:
         if state.selected_panel_index == 3:
             valid_layers = _get_active_layer_channels(state)
@@ -126,8 +133,8 @@ def scale_wave_cycles(
     if scale_all or state.selected_panel_index == 0:
         new_base, ratio = _compute_scaled_cycle(
             state.base_cycles,
-            config.BASE_MIN_CYCLES,
-            config.BASE_MAX_CYCLES,
+            _BASE_MIN_CYCLES,
+            _BASE_MAX_CYCLES,
             eff_factor,
         )
         if new_base != state.base_cycles:
@@ -138,8 +145,8 @@ def scale_wave_cycles(
     if scale_all or state.selected_panel_index == 1:
         new_relief, ratio = _compute_scaled_cycle(
             state.relief_cycles,
-            config.RELIEF_MIN_CYCLES,
-            config.RELIEF_MAX_CYCLES,
+            _RELIEF_MIN_CYCLES,
+            _RELIEF_MAX_CYCLES,
             eff_factor,
         )
         if new_relief != state.relief_cycles:
@@ -150,8 +157,8 @@ def scale_wave_cycles(
     if scale_all or state.selected_panel_index == 2:
         new_crust, ratio = _compute_scaled_cycle(
             state.crust_cycles,
-            config.CRUST_MIN_CYCLES,
-            config.CRUST_MAX_CYCLES,
+            _CRUST_MIN_CYCLES,
+            _CRUST_MAX_CYCLES,
             eff_factor,
         )
         if new_crust != state.crust_cycles:
@@ -175,18 +182,18 @@ def _clamp_group_cycle_factor(
     bounds = {
         0: (
             state.base_cycles,
-            config.BASE_MIN_CYCLES,
-            config.BASE_MAX_CYCLES,
+            _BASE_MIN_CYCLES,
+            _BASE_MAX_CYCLES,
         ),
         1: (
             state.relief_cycles,
-            config.RELIEF_MIN_CYCLES,
-            config.RELIEF_MAX_CYCLES,
+            _RELIEF_MIN_CYCLES,
+            _RELIEF_MAX_CYCLES,
         ),
         2: (
             state.crust_cycles,
-            config.CRUST_MIN_CYCLES,
-            config.CRUST_MAX_CYCLES,
+            _CRUST_MIN_CYCLES,
+            _CRUST_MAX_CYCLES,
         ),
     }
     active_bounds = [bounds[ch] for ch in layers if ch in bounds]

@@ -8,7 +8,6 @@ import numpy as np
 from numpy.typing import NDArray
 import yaml
 
-import config
 from utils.error_handler import fail_fast
 from utils.noise.perlin import PerlinNoise
 from utils.noise.simplex import SimplexNoise
@@ -17,6 +16,14 @@ from utils.resampler import bilinear_resample_2d
 
 NOISE_TYPES: Tuple[str, ...] = ("SIMPLEX", "PERLIN", "VALUE")
 SUB_SAMPLE_FACTORS: Tuple[int, ...] = (1, 2, 4, 8)
+NOISE_MIN_SCALE: float = 10.0
+NOISE_MAX_SCALE: float = 20000.0
+OCTAVE_MIN: int = 1
+OCTAVE_MAX: int = 6
+DECAY_MIN: float = 0.05
+DECAY_MAX: float = 1.00
+LACUNARITY_MIN: float = 1.00
+LACUNARITY_MAX: float = 4.00
 
 
 @dataclass(slots=True)
@@ -59,9 +66,7 @@ class NoiseGenerator:
 
     def set_scale(self, scale: float) -> None:
         """Updates feature scale in place without engine reset."""
-        clamped = max(
-            config.NOISE_MIN_SCALE, min(config.NOISE_MAX_SCALE, scale)
-        )
+        clamped = max(NOISE_MIN_SCALE, min(NOISE_MAX_SCALE, scale))
         self.profile.scale = clamped
 
     def set_offset(self, offset_x: float, offset_y: float) -> None:
@@ -71,19 +76,17 @@ class NoiseGenerator:
 
     def set_octaves(self, octaves: int) -> None:
         """Updates octave count in place clamped within safe bounds."""
-        clamped = max(config.OCTAVE_MIN, min(config.OCTAVE_MAX, octaves))
+        clamped = max(OCTAVE_MIN, min(OCTAVE_MAX, octaves))
         self.profile.octaves = clamped
 
     def set_decay(self, decay: float) -> None:
         """Updates fractal persistence decay factor in place."""
-        clamped = max(config.DECAY_MIN, min(config.DECAY_MAX, decay))
+        clamped = max(DECAY_MIN, min(DECAY_MAX, decay))
         self.profile.decay = clamped
 
     def set_lacunarity(self, lacunarity: float) -> None:
         """Updates fractal lacunarity frequency multiplier in place."""
-        clamped = max(
-            config.LACUNARITY_MIN, min(config.LACUNARITY_MAX, lacunarity)
-        )
+        clamped = max(LACUNARITY_MIN, min(LACUNARITY_MAX, lacunarity))
         self.profile.lacunarity = clamped
 
     def set_seed(self, seed: int) -> None:

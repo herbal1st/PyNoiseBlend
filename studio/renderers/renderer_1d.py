@@ -5,8 +5,14 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 import config
-from core.formulas import FORMULA_CATALOG
-from core.wave_synthesizer import WaveFrame1D
+from core.formulas import FORMULA_CATALOG, MIN_RELIEF_FACTOR
+from core.wave_synthesizer import (
+    BASE_START,
+    CRUST_START,
+    RELIEF_START,
+    WaveFrame1D,
+)
+from studio import theme
 from studio.renderers.base_renderer import BaseRenderer
 from studio.state import StudioState
 
@@ -63,7 +69,7 @@ class Renderer1D(BaseRenderer):
         b_title = (
             f"PANEL 1: BASE DETAIL WAVE D(x){b_step} | "
             f"CYCLES: {state.base_cycles:.1f} | "
-            f"START: {config.BASE_START:.2f}"
+            f"START: {BASE_START:.2f}"
         )
         self._draw_panel(
             panel_index=0,
@@ -77,8 +83,8 @@ class Renderer1D(BaseRenderer):
             r_title = (
                 f"PANEL 2: RELIEF MULTIPLIER M(x) | "
                 f"CYCLES: {state.relief_cycles:.1f} | "
-                f"START: {config.RELIEF_START:.2f} | "
-                f"MIN_RELIEF: {config.MIN_RELIEF_FACTOR:.2f}"
+                f"START: {RELIEF_START:.2f} | "
+                f"MIN_RELIEF: {MIN_RELIEF_FACTOR:.2f}"
             )
             r_data = frame.relief
             r_silenced = False
@@ -105,7 +111,7 @@ class Renderer1D(BaseRenderer):
             c_title = (
                 f"PANEL 3: CONTINENTAL CRUST C(x) | "
                 f"CYCLES: {state.crust_cycles:.2f} | "
-                f"START: {config.CRUST_START:.2f}"
+                f"START: {CRUST_START:.2f}"
             )
             c_data = frame.crust
             c_silenced = False
@@ -183,7 +189,7 @@ class Renderer1D(BaseRenderer):
 
         pygame.draw.line(
             self.cached_surface,
-            config.COLOR_PANEL_DIVIDER,
+            theme.COLOR_PANEL_DIVIDER,
             (0, y_bottom),
             (self.width, y_bottom),
             _PANEL_DIVIDER_WIDTH,
@@ -191,9 +197,9 @@ class Renderer1D(BaseRenderer):
 
         grid_levels: List[Tuple[float, Tuple[int, int, int]]] = [
             (1.00, (0, 0, 0)),
-            (0.75, config.COLOR_GRID),
-            (0.50, config.COLOR_GRID),
-            (0.25, config.COLOR_GRID),
+            (0.75, theme.COLOR_GRID),
+            (0.50, theme.COLOR_GRID),
+            (0.25, theme.COLOR_GRID),
             (0.00, (0, 0, 0)),
         ]
         for level, color in grid_levels:
@@ -228,9 +234,9 @@ class Renderer1D(BaseRenderer):
         else:
             pixel_x = np.arange(self.width, dtype=np.int32)
             wave_color = (
-                config.COLOR_SILENCED_WAVE
+                theme.COLOR_SILENCED_WAVE
                 if is_silenced
-                else config.COLOR_WAVE
+                else theme.COLOR_WAVE
             )
             points = np.column_stack((pixel_x, pixel_y))
             pygame.draw.lines(
@@ -242,12 +248,12 @@ class Renderer1D(BaseRenderer):
             )
 
         title_color = (
-            config.COLOR_INPUT_ACTIVE
+            theme.COLOR_INPUT_ACTIVE
             if is_selected
             else (
-                config.COLOR_HUD_TEXT_MUTED
+                theme.COLOR_HUD_TEXT_MUTED
                 if is_silenced
-                else config.COLOR_HUD_TEXT_NORMAL
+                else theme.COLOR_HUD_TEXT_NORMAL
             )
         )
         title_surf = self.font.render(title, True, title_color)
@@ -255,7 +261,7 @@ class Renderer1D(BaseRenderer):
         box_h = title_surf.get_height() + 6
 
         bg_card = self.get_translucent_card_surface(
-            box_w, box_h, config.COLOR_HUD_CARD_2D
+            box_w, box_h, theme.COLOR_HUD_CARD_2D
         )
 
         tx = _PANEL_TITLE_X
@@ -269,7 +275,7 @@ class Renderer1D(BaseRenderer):
         if is_selected:
             pygame.draw.rect(
                 self.cached_surface,
-                config.COLOR_SELECTION,
+                theme.COLOR_SELECTION,
                 (tx, ty, box_w, box_h),
                 _PANEL_SELECTION_WIDTH,
             )

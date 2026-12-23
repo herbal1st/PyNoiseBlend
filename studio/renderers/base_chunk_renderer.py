@@ -10,6 +10,7 @@ from core.contour_engine import (
     draw_culled_contour_net_to_surface,
     draw_tile_contour_edges_to_surface,
 )
+from studio import theme
 from studio.renderers.base_renderer import BaseRenderer
 from studio.state import StudioState
 from world.chunks.chunk_manager import ChunkManager
@@ -94,7 +95,7 @@ class BaseChunkRenderer(BaseRenderer):
             float(self.width),
             float(self.height),
         )
-        self.screen.fill(config.COLOR_BG)
+        self.screen.fill(theme.COLOR_BG)
         self.chunk_manager.draw_chunks(self.screen, state.cam_x, state.cam_y)
 
     def _render_scrub_preview(
@@ -149,7 +150,7 @@ class BaseChunkRenderer(BaseRenderer):
                 coarse_wh=np.ascontiguousarray(field.T),
                 lut=lut,
                 intervals=state.net_intervals,
-                bandwidth=state.net_bandwidth,
+                line_width=state.net_line_width,
                 bg_color=config.COLOR_NET_BACKGROUND,
             )
             return
@@ -204,6 +205,7 @@ class BaseChunkRenderer(BaseRenderer):
                 intervals=state.net_intervals,
                 tile_size=tile_sz,
                 bg_color=config.COLOR_NET_BACKGROUND,
+                line_width=state.net_line_width,
             )
         else:
             indices = np.clip(field * 1023.0, 0, 1023).astype(np.int32)
@@ -217,7 +219,7 @@ class BaseChunkRenderer(BaseRenderer):
 
     def _draw_refinement_frame(self, state: StudioState) -> None:
         """Draws fallback preview underneath progressively filled chunks."""
-        self.screen.fill(config.COLOR_BG)
+        self.screen.fill(theme.COLOR_BG)
         visible_ready = self.chunk_manager.are_visible_chunks_loaded(
             state.cam_x, state.cam_y, float(self.width), float(self.height)
         )

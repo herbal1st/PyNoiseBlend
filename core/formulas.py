@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from typing import Callable, List
 import numpy as np
 from numpy.typing import NDArray
-import config
+
+MIN_RELIEF_FACTOR: float = 0.05
 
 WaveFunction = Callable[
     [
@@ -83,7 +84,7 @@ def _master_3_layer(
     rb: float,
 ) -> NDArray:
     """Additive crust floor scaled with relief-modulated base peaks."""
-    rf = config.MIN_RELIEF_FACTOR + ((1.0 - config.MIN_RELIEF_FACTOR) * r)
+    rf = MIN_RELIEF_FACTOR + ((1.0 - MIN_RELIEF_FACTOR) * r)
     return (cb * c) + (rb * b * rf)
 
 

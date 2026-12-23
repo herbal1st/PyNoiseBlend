@@ -34,7 +34,7 @@ class WorldChunkProvider(BaseChunkProvider):
         crust_profile_key: Optional[str] = None,
         net_enabled: bool = False,
         net_intervals: float = config.DEFAULT_NET_INTERVALS,
-        net_bandwidth: float = config.DEFAULT_NET_BANDWIDTH,
+        net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
         compute_gradients: bool = config.ENABLE_SLOPE_GRADIENTS,
@@ -45,7 +45,7 @@ class WorldChunkProvider(BaseChunkProvider):
             color_lut=strata_lut,
             net_enabled=net_enabled,
             net_intervals=net_intervals,
-            net_bandwidth=net_bandwidth,
+            net_line_width=net_line_width,
             tile_stepping_enabled=tile_stepping_enabled,
             tile_size=tile_size,
         )
@@ -217,8 +217,9 @@ class WorldChunkProvider(BaseChunkProvider):
         gy_out: Optional[NDArray[np.float32]] = None
 
         if needs_halo:
+            halo = self._tile_halo_width() if needs_tile_halo else 1
             h_padded = self._sample_padded_elevation(
-                wx_origin, wy_origin, chunk_sz, sub_factor, t_sz
+                wx_origin, wy_origin, chunk_sz, sub_factor, t_sz, halo=halo
             )
             if self.compute_gradients:
                 h, gx_out, gy_out = self._extract_elevation_and_gradients(
@@ -226,12 +227,12 @@ class WorldChunkProvider(BaseChunkProvider):
                 )
             else:
                 h = self._extract_elevation_only(
-                    h_padded, chunk_sz, sub_factor
+                    h_padded, chunk_sz, sub_factor, halo=halo
                 )
 
             if needs_tile_halo:
                 rgb_buffer = self._bake_padded_tile_contour_rgb(
-                    h_padded, chunk_sz
+                    h_padded, chunk_sz, halo=halo
                 )
             else:
                 rgb_buffer = self._render_field_to_rgb(h)
@@ -348,16 +349,19 @@ class WorldChunkProvider(BaseChunkProvider):
         )
 
         if self.net_enabled:
+            halo = self._tile_halo_width()
             h_exp_pad = np.repeat(
                 np.repeat(h_tile_pad, tile_sz, axis=0), tile_sz, axis=1
             )
             h_halo = np.ascontiguousarray(
                 h_exp_pad[
-                    tile_sz - 1 : tile_sz + chunk_sz + 1,
-                    tile_sz - 1 : tile_sz + chunk_sz + 1,
+                    tile_sz - halo : tile_sz + chunk_sz + halo,
+                    tile_sz - halo : tile_sz + chunk_sz + halo,
                 ].astype(np.float32)
             )
-            rgb_buffer = self._bake_padded_tile_contour_rgb(h_halo, chunk_sz)
+            rgb_buffer = self._bake_padded_tile_contour_rgb(
+                h_halo, chunk_sz, halo=halo
+            )
         else:
             rgb_buffer = self._render_field_to_rgb(h)
 
@@ -370,23 +374,45 @@ class WorldChunkProvider(BaseChunkProvider):
         chunk_sz: int,
         sub_factor: int,
         tile_size: int,
+        halo: int = 1,
     ) -> NDArray[np.float32]:
-        """Samples composite heightfield including 1-sample gradient halo."""
+        """Samples composite heightfield including border halo."""
         step = float(sub_factor)
-        pad_res = (
-            (chunk_sz // sub_factor) + 3
-            if sub_factor > 1
-            else chunk_sz + 2
-        )
+        if sub_factor > 1:
+            pad_res = (chunk_sz // sub_factor) + 3
+            return self._evaluate_formula_grid(
+                ox=wx_origin - step,
+                oy=wy_origin - step,
+                width=pad_res,
+                height=pad_res,
+                step=step,
+                tile_size=tile_size,
+                composite_sub=sub_factor,
+            )
+
+        pad_res = chunk_sz + (2 * halo)
         return self._evaluate_formula_grid(
-            ox=wx_origin - step,
-            oy=wy_origin - step,
+            ox=wx_origin - float(halo),
+            oy=wy_origin - float(halo),
             width=pad_res,
             height=pad_res,
-            step=step,
+            step=1.0,
             tile_size=tile_size,
-            composite_sub=sub_factor,
+            composite_sub=1,
         )
+
+    @staticmethod
+    def _extract_elevation_only(
+        h_padded: NDArray[np.float32],
+        chunk_sz: int,
+        sub_factor: int,
+        halo: int = 1,
+    ) -> NDArray[np.float32]:
+        """Trims halo from elevation and upsamples if needed."""
+        h_core = h_padded[halo:-halo, halo:-halo].astype(np.float32)
+        if sub_factor > 1:
+            return bilinear_resample_2d(h_core, chunk_sz, chunk_sz)
+        return np.ascontiguousarray(h_core.copy())
 
     def _sample_unpadded_elevation(
         self,
@@ -420,18 +446,6 @@ class WorldChunkProvider(BaseChunkProvider):
             composite_sub=1,
         )
         return np.ascontiguousarray(h_native)
-
-    @staticmethod
-    def _extract_elevation_only(
-        h_padded: NDArray[np.float32],
-        chunk_sz: int,
-        sub_factor: int,
-    ) -> NDArray[np.float32]:
-        """Trims 1-sample halo from elevation and upsamples if needed."""
-        h_core = h_padded[1:-1, 1:-1].astype(np.float32)
-        if sub_factor > 1:
-            return bilinear_resample_2d(h_core, chunk_sz, chunk_sz)
-        return np.ascontiguousarray(h_core.copy())
 
     @staticmethod
     def _extract_elevation_and_gradients(

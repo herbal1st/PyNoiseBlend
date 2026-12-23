@@ -5,23 +5,23 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 
-from world.atmosphere.atmosphere_profile import AtmosphereProfile
+from world.ocean.ocean_profile import OceanProfile
 
 
 class WaterEngine:
     """Synthesizes shoreline surf overlays from elevation depth."""
 
-    def __init__(self, profile: AtmosphereProfile) -> None:
+    def __init__(self, profile: OceanProfile) -> None:
         """Initializes ocean profile, animation timer, and RGBA buffer."""
-        self.profile: AtmosphereProfile = profile
+        self.profile: OceanProfile = profile
         self._time: float = 0.0
         self._buf_shape: Tuple[int, int] = (0, 0)
         self._rgb_buf: Optional[NDArray[np.uint8]] = None
         self._alpha_buf: Optional[NDArray[np.uint8]] = None
         self._water_surf: Optional[pygame.Surface] = None
 
-    def set_profile(self, profile: AtmosphereProfile) -> None:
-        """Updates active atmosphere preset parameters."""
+    def set_profile(self, profile: OceanProfile) -> None:
+        """Updates active ocean preset parameters."""
         self.profile = profile
 
     def update(
@@ -50,6 +50,7 @@ class WaterEngine:
         cloud_surf_boost: Optional[float] = None,
         cloud_noise: Optional[NDArray[np.float32]] = None,
         use_tight_bbox: bool = False,
+        is_inverted: bool = False,
     ) -> Optional[Tuple[pygame.Surface, int, int]]:
         """Evaluates shoreline surf foam into a tight RGBA surface."""
         if elevation_grid is None or water_level <= 0.001:
@@ -71,9 +72,13 @@ class WaterEngine:
             else self.profile.cloud_surf_boost
         )
         has_cloud = cloud_noise is not None and eff_boost > 0.001
-        max_w = eff_w * (1.0 + (eff_boost * 0.55)) if has_cloud else eff_w
+        max_w = eff_w * (1.0 + (eff_boost * 0.75)) if has_cloud else eff_w
 
-        depth = water_level - elevation_grid
+        if is_inverted:
+            depth = elevation_grid - (1.0 - water_level)
+        else:
+            depth = water_level - elevation_grid
+
         in_foam = (depth > 0.0) & (depth < max_w)
         if not np.any(in_foam):
             return None
@@ -85,7 +90,14 @@ class WaterEngine:
             c_val = self._sample_indexed_field(
                 cloud_noise, ys, xs, grid_h, grid_w
             )
-            w_local = eff_w * (1.0 + (c_val * eff_boost * 0.55))
+            storm_delta = (c_val - np.float32(0.5)) * np.float32(2.0)
+            w_scale = np.clip(
+                np.float32(1.0)
+                + (storm_delta * np.float32(eff_boost * 0.75)),
+                np.float32(0.20),
+                np.float32(2.00),
+            )
+            w_local = np.float32(eff_w) * w_scale
             keep = d_coast < w_local
             if not np.any(keep):
                 return None
@@ -93,7 +105,12 @@ class WaterEngine:
             xs = xs[keep]
             d_coast = d_coast[keep]
             w_local = w_local[keep]
-            s_boost = 1.0 + (c_val[keep] * eff_boost * 0.35)
+            s_boost = np.clip(
+                np.float32(1.0)
+                + (storm_delta[keep] * np.float32(eff_boost * 0.65)),
+                np.float32(0.25),
+                np.float32(1.85),
+            )
         else:
             w_local = np.float32(eff_w)
             s_boost = np.float32(1.0)
@@ -234,17 +251,19 @@ class WaterEngine:
     ) -> NDArray[np.float32]:
         """Samples a coarse 2D field strictly at masked coastal indices."""
         fh, fw = field.shape
+        scale_y = float(fh - 1) / float(max(1, grid_h - 1))
+        scale_x = float(fw - 1) / float(max(1, grid_w - 1))
         iy = np.clip(
-            np.rint(
-                ys.astype(np.float32) * np.float32((fh - 1) / max(1, grid_h - 1))
-            ).astype(np.int32),
+            np.rint(ys.astype(np.float32) * np.float32(scale_y)).astype(
+                np.int32
+            ),
             0,
             fh - 1,
         )
         ix = np.clip(
-            np.rint(
-                xs.astype(np.float32) * np.float32((fw - 1) / max(1, grid_w - 1))
-            ).astype(np.int32),
+            np.rint(xs.astype(np.float32) * np.float32(scale_x)).astype(
+                np.int32
+            ),
             0,
             fw - 1,
         )

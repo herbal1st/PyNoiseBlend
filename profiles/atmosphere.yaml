@@ -14,22 +14,13 @@ profiles:
     cloud_self_shade: 0.72
     wind_speed: 28.0
     wind_angle_deg: 35.0
-    wind_wander_rate: 0.08
+    wind_veer_rate: 12.0
+    wind_change_rate: 0.08
     turbulence_speed: 10.0
     moisture_scale: 2200.0
     moisture_seed: 707
     moisture_weight: 0.22
     uplift_weight: 0.16
-    water_enabled: true
-    water_sub_sample: 2
-    water_level: 0.15
-    wave_speed: 2.2
-    shore_foam_width: 0.032
-    shore_foam_strength: 0.70
-    shore_wave_freq: 185.0
-    shore_swash_width: 0.38
-    shore_swash_strength: 0.55
-    cloud_surf_boost: 0.45
 
   TROPICAL_STORM:
     clouds_enabled: true
@@ -45,22 +36,13 @@ profiles:
     cloud_self_shade: 0.82
     wind_speed: 75.0
     wind_angle_deg: 215.0
-    wind_wander_rate: 0.18
+    wind_veer_rate: -28.0
+    wind_change_rate: 0.18
     turbulence_speed: 26.0
     moisture_scale: 1800.0
     moisture_seed: 909
     moisture_weight: 0.28
     uplift_weight: 0.20
-    water_enabled: true
-    water_sub_sample: 2
-    water_level: 0.15
-    wave_speed: 4.0
-    shore_foam_width: 0.045
-    shore_foam_strength: 0.95
-    shore_wave_freq: 220.0
-    shore_swash_width: 0.45
-    shore_swash_strength: 0.70
-    cloud_surf_boost: 0.65
 
   OVERCAST_MIST:
     clouds_enabled: true
@@ -76,22 +58,13 @@ profiles:
     cloud_self_shade: 0.45
     wind_speed: 14.0
     wind_angle_deg: 110.0
-    wind_wander_rate: 0.04
+    wind_veer_rate: 6.0
+    wind_change_rate: 0.04
     turbulence_speed: 6.0
     moisture_scale: 2600.0
     moisture_seed: 505
     moisture_weight: 0.18
     uplift_weight: 0.25
-    water_enabled: true
-    water_sub_sample: 2
-    water_level: 0.15
-    wave_speed: 1.5
-    shore_foam_width: 0.028
-    shore_foam_strength: 0.55
-    shore_wave_freq: 150.0
-    shore_swash_width: 0.32
-    shore_swash_strength: 0.45
-    cloud_surf_boost: 0.30
 
 
 # ============================================================================
@@ -100,7 +73,7 @@ profiles:
 #
 # clouds_enabled:        Enables animated semi-transparent cloud overlay.
 # cloud_shadows_enabled: Projects sun-angled cloud shadows onto lightmap.
-# cloud_sub_sample:      Screen resolution divider [2, 4, 8, 16].
+# cloud_sub_sample:      Screen resolution divider [2, 4, 8].
 # cloud_scale:           Feature wavelength of cloud formations in pixels.
 # cloud_octaves:         Fractal detail passes for clouds [1 - 3].
 # cloud_coverage:        Normalized sky coverage target [0.0 - 1.0].
@@ -111,20 +84,11 @@ profiles:
 # cloud_self_shade:      3D volumetric sunlit/shadowed edge contrast [0-1].
 # wind_speed:            Primary cloud drift speed in pixels per second.
 # wind_angle_deg:        Initial wind compass direction [0.0 - 360.0).
-# wind_wander_rate:      Slow wind-angle meandering speed (rad/sec).
+# wind_veer_rate:        Continuous compass rotation in deg/min (+/-).
+# wind_change_rate:      Harmonic meander activity speed (rad/sec).
 # turbulence_speed:      Secondary cross-drift morph speed in px/sec.
 # moisture_scale:        Macro wavelength of static regional moisture map.
 # moisture_seed:         Deterministic seed for regional moisture noise.
 # moisture_weight:       Bias strength from regional moisture [0.0 - 1.0].
 # uplift_weight:         Bias strength from high terrain elevation [0.0 - 1.0].
-# water_enabled:         Enables animated shoreline surf overlays.
-# water_sub_sample:      Screen resolution divider for water [1, 2, 4, 8].
-# water_level:           Elevation threshold for ocean/shoreline [0.0 - 0.90].
-# wave_speed:            Animation speed multiplier for coastal surf.
-# shore_foam_width:      Depth band below water_level for breaking surf.
-# shore_foam_strength:   Opacity/brightness of shoreline surf rings [0-1].
-# shore_wave_freq:       Spatial frequency/spacing of coastal wave rings.
-# shore_swash_width:     Rollback/swash span as fraction of shore_foam_width.
-# shore_swash_strength:  Opacity/brightness of synchronized shoreline swash.
-# cloud_surf_boost:      Cloud-to-surf depth and strength boost [0.0 - 1.0].
 # ============================================================================

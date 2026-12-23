@@ -1,6 +1,6 @@
 """Shared base provider for LUT translation, isolines, and surface baking."""
 
-from typing import Optional
+from typing import Any, Optional
 import numpy as np
 from numpy.typing import NDArray
 import pygame
@@ -20,7 +20,7 @@ class BaseChunkProvider(ChunkProvider):
         color_lut: NDArray[np.uint8],
         net_enabled: bool = False,
         net_intervals: float = config.DEFAULT_NET_INTERVALS,
-        net_bandwidth: float = config.DEFAULT_NET_BANDWIDTH,
+        net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
     ) -> None:
@@ -29,7 +29,7 @@ class BaseChunkProvider(ChunkProvider):
         self.color_lut: NDArray[np.uint8] = color_lut
         self.net_enabled: bool = net_enabled
         self.net_intervals: float = net_intervals
-        self.net_bandwidth: float = net_bandwidth
+        self.net_line_width: float = net_line_width
         self.tile_stepping_enabled: bool = tile_stepping_enabled
         self.tile_size: int = tile_size
 
@@ -46,14 +46,15 @@ class BaseChunkProvider(ChunkProvider):
         self,
         net_enabled: bool,
         net_intervals: float,
-        net_bandwidth: float,
-        tile_stepping_enabled: bool,
-        tile_size: int,
+        net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
+        tile_stepping_enabled: bool = False,
+        tile_size: int = config.DEFAULT_TILE_SIZE,
+        **kwargs: Any,
     ) -> None:
         """Updates runtime isoline and tile stepping configurations."""
         self.net_enabled = net_enabled
         self.net_intervals = net_intervals
-        self.net_bandwidth = net_bandwidth
+        self.net_line_width = net_line_width
         self.tile_stepping_enabled = tile_stepping_enabled
         self.tile_size = tile_size
 
@@ -67,9 +68,10 @@ class BaseChunkProvider(ChunkProvider):
         c_sz: int = chunk.size
 
         if self.net_enabled and self.tile_stepping_enabled:
-            field_padded = np.pad(chunk.elevation, 1, mode="edge")
+            halo = self._tile_halo_width()
+            field_padded = np.pad(chunk.elevation, halo, mode="edge")
             rgb_buffer = self._bake_padded_tile_contour_rgb(
-                field_padded, c_sz
+                field_padded, c_sz, halo=halo
             )
         else:
             rgb_buffer = self._render_field_to_rgb(chunk.elevation)
@@ -79,21 +81,32 @@ class BaseChunkProvider(ChunkProvider):
         )
         chunk.set_surface(surface)
 
+    def _tile_halo_width(self) -> int:
+        """Computes safe pixel halo width for tiled contour borders."""
+        eff_w = min(self.tile_size, max(1, int(round(self.net_line_width))))
+        return max(1, (eff_w + 1) // 2)
+
     def _bake_padded_tile_contour_rgb(
         self,
         field_padded: NDArray[np.float32],
         size: int,
+        halo: int = 1,
     ) -> NDArray[np.uint8]:
-        """Evaluates tiled contours on a 1px halo grid and crops core RGB."""
+        """Evaluates tiled contours on a halo grid and crops core RGB."""
+        eff_w = float(
+            min(self.tile_size, max(1, int(round(self.net_line_width))))
+        )
         full_buffer = bake_contour_net(
             heightfield=field_padded,
             lut=self.color_lut,
             intervals=self.net_intervals,
-            bandwidth=self.net_bandwidth,
+            line_width=eff_w,
             tile_stepping=True,
             bg_color=config.COLOR_NET_BACKGROUND,
         )
-        return np.ascontiguousarray(full_buffer[1 : size + 1, 1 : size + 1])
+        return np.ascontiguousarray(
+            full_buffer[halo : size + halo, halo : size + halo]
+        )
 
     def _render_field_to_rgb(
         self,
@@ -105,7 +118,7 @@ class BaseChunkProvider(ChunkProvider):
                 heightfield=field,
                 lut=self.color_lut,
                 intervals=self.net_intervals,
-                bandwidth=self.net_bandwidth,
+                line_width=self.net_line_width,
                 tile_stepping=self.tile_stepping_enabled,
                 bg_color=config.COLOR_NET_BACKGROUND,
             )

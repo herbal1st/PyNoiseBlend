@@ -2,12 +2,25 @@
 
 from typing import TYPE_CHECKING
 import config
-from utils.noise.noise_generator import SUB_SAMPLE_FACTORS
+from studio.tuners.deck_helpers import BUDGET_SCRUB_RATE
+from utils.noise.noise_generator import (
+    DECAY_MAX,
+    DECAY_MIN,
+    LACUNARITY_MAX,
+    LACUNARITY_MIN,
+    NOISE_MAX_SCALE,
+    NOISE_MIN_SCALE,
+    OCTAVE_MAX,
+    OCTAVE_MIN,
+    SUB_SAMPLE_FACTORS,
+)
 
 if TYPE_CHECKING:
     from studio.state import StudioState
     from utils.noise.noise_generator import NoiseProfile
 
+_DECAY_STEP_RATE: float = 0.50
+_LACUNARITY_STEP_RATE: float = 0.50
 ROW_PROFILE: int = 0
 ROW_SCALE: int = 1
 ROW_OCTAVES: int = 2
@@ -85,10 +98,11 @@ def cycle_layer_profile(
 ) -> None:
     """Cycles assigned noise profile key for a Mode 4 layer column."""
     cur_key = state.get_layer_profile_key(col)
-    if cur_key not in state.noise_keys:
+    keys = state.profiles.noise_keys
+    if cur_key not in keys:
         return
-    idx = (state.noise_keys.index(cur_key) + direction) % len(state.noise_keys)
-    set_layer_profile_key(state, col, state.noise_keys[idx])
+    idx = (keys.index(cur_key) + direction) % len(keys)
+    set_layer_profile_key(state, col, keys[idx])
 
 
 def set_layer_profile_key(
@@ -97,7 +111,7 @@ def set_layer_profile_key(
     key: str,
 ) -> None:
     """Rebinds the noise profile for a specific layer column."""
-    if key not in state.working_noise_profiles:
+    if key not in state.profiles.working_noise:
         return
     if col == 0:
         state.world_base_profile_key = key
@@ -131,7 +145,7 @@ def step_matrix_param(
         return
 
     if row == ROW_BUDGET and is_mode_world:
-        rate = config.BUDGET_SCRUB_RATE * (dt if dt > 0.0 else 0.05)
+        rate = BUDGET_SCRUB_RATE * (dt if dt > 0.0 else 0.05)
         state.set_crust_budget(state.crust_budget + (float(direction) * rate))
         return
 
@@ -151,7 +165,7 @@ def step_matrix_param(
     prof = (
         state.get_layer_profile(col)
         if is_mode_world
-        else state.active_noise_profile
+        else state.profiles.active_noise
     )
     if prof is None:
         return
@@ -184,8 +198,8 @@ def scale_world_layers(
     if not scales:
         return
 
-    min_f = max(config.NOISE_MIN_SCALE / s for s in scales)
-    max_f = min(config.NOISE_MAX_SCALE / s for s in scales)
+    min_f = max(NOISE_MIN_SCALE / s for s in scales)
+    max_f = min(NOISE_MAX_SCALE / s for s in scales)
     clamped_factor = (
         max(min_f, min(max_f, factor)) if min_f <= max_f else factor
     )
@@ -198,11 +212,8 @@ def scale_world_layers(
 
 def reset_noise_tuning(state: "StudioState") -> None:
     """Restores active Mode 3 noise profile to YAML baseline."""
-    key = state.active_noise_profile.profile_name
-    if key in state.default_noise_profiles:
-        state.working_noise_profiles[key] = (
-            state.default_noise_profiles[key].clone()
-        )
+    key = state.profiles.active_noise.profile_name
+    state.profiles.reset_noise_profile(key)
     state.noise_offset_x = 0.0
     state.noise_offset_y = 0.0
     state.mark_discrete_change()
@@ -210,7 +221,7 @@ def reset_noise_tuning(state: "StudioState") -> None:
 
 def reset_world_tuning(state: "StudioState", reset_all: bool) -> None:
     """Restores Mode 4 layer profiles and offsets to YAML baselines."""
-    wp = state.active_world_profile
+    wp = state.profiles.active_world
     if reset_all:
         state.world_seed = wp.world_seed
         state.world_base_profile_key = wp.base_noise_profile
@@ -226,10 +237,7 @@ def reset_world_tuning(state: "StudioState", reset_all: bool) -> None:
     )
     for col, key in enumerate(layer_keys):
         if reset_all or state.selected_matrix_col == col:
-            if key in state.default_noise_profiles:
-                state.working_noise_profiles[key] = (
-                    state.default_noise_profiles[key].clone()
-                )
+            state.profiles.reset_noise_profile(key)
 
     if reset_all or state.selected_matrix_col == 0:
         state.world_base_offset_x = 0.0
@@ -254,23 +262,23 @@ def _step_profile_field(
     """Applies discrete or continuous adjustment to a NoiseProfile."""
     if row == ROW_OCTAVES:
         prof.octaves = max(
-            config.OCTAVE_MIN,
-            min(config.OCTAVE_MAX, prof.octaves + direction),
+            OCTAVE_MIN,
+            min(OCTAVE_MAX, prof.octaves + direction),
         )
         state.mark_discrete_change()
     elif row == ROW_PERSIST:
-        rate = config.DECAY_STEP_RATE * dt if dt > 0.0 else 0.05
+        rate = _DECAY_STEP_RATE * dt if dt > 0.0 else 0.05
         prof.decay = max(
-            config.DECAY_MIN,
-            min(config.DECAY_MAX, prof.decay + (direction * rate)),
+            DECAY_MIN,
+            min(DECAY_MAX, prof.decay + (direction * rate)),
         )
         state.mark_scrubbing()
     elif row == ROW_LACUNARITY:
-        rate = config.LACUNARITY_STEP_RATE * dt if dt > 0.0 else 0.05
+        rate = _LACUNARITY_STEP_RATE * dt if dt > 0.0 else 0.05
         prof.lacunarity = max(
-            config.LACUNARITY_MIN,
+            LACUNARITY_MIN,
             min(
-                config.LACUNARITY_MAX,
+                LACUNARITY_MAX,
                 prof.lacunarity + (direction * rate),
             ),
         )
@@ -297,11 +305,11 @@ def _scale_single_layer(
 ) -> None:
     """Scales feature scale while keeping view anchored on camera."""
     if state.active_mode == 3:
-        old_s = state.active_noise_profile.scale
+        old_s = state.profiles.active_noise.scale
         new_s = _clamp_scale(old_s * factor)
         if new_s != old_s:
             ratio = new_s / old_s
-            state.active_noise_profile.scale = new_s
+            state.profiles.active_noise.scale = new_s
             state.noise_offset_x = _project_anchored_offset(
                 state.cam_x, state.noise_offset_x, ratio
             )
@@ -347,7 +355,7 @@ def _scale_single_layer(
 
 def _clamp_scale(value: float) -> float:
     """Clamps noise scale within configured engine boundaries."""
-    return max(config.NOISE_MIN_SCALE, min(config.NOISE_MAX_SCALE, value))
+    return max(NOISE_MIN_SCALE, min(NOISE_MAX_SCALE, value))
 
 
 def _project_anchored_offset(

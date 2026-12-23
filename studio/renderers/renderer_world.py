@@ -4,7 +4,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 from numpy.typing import NDArray
 import pygame
-import config
+from studio import theme
 from studio.renderers.base_chunk_renderer import BaseChunkRenderer
 from studio.renderers.parameter_matrix import draw_parameter_matrix
 from studio.state import StudioState
@@ -18,10 +18,11 @@ class RendererWorld(BaseChunkRenderer):
     def __init__(self, screen: pygame.Surface, state: StudioState) -> None:
         """Initializes formula-driven world provider and chunk manager."""
         pal_name, active_lut = state.active_palette
+        wp = state.profiles.active_world
         self.provider: WorldChunkProvider = WorldChunkProvider(
-            world_profile=state.active_world_profile,
-            chunk_profile=state.active_chunk_profile,
-            noise_profiles=state.working_noise_profiles,
+            world_profile=wp,
+            chunk_profile=state.profiles.active_chunk,
+            noise_profiles=state.profiles.working_noise,
             strata_lut=active_lut,
             crust_budget=state.crust_budget,
             relief_budget=state.relief_budget,
@@ -32,7 +33,7 @@ class RendererWorld(BaseChunkRenderer):
             crust_profile_key=state.world_crust_profile_key,
             net_enabled=state.net_enabled,
             net_intervals=state.net_intervals,
-            net_bandwidth=state.net_bandwidth,
+            net_line_width=state.net_line_width,
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
             compute_gradients=state.compute_gradients,
@@ -47,9 +48,7 @@ class RendererWorld(BaseChunkRenderer):
         )
         super().__init__(screen, ChunkManager(self.provider))
 
-        self._last_world_profile_key: str = (
-            state.active_world_profile.profile_name
-        )
+        self._last_world_profile_key: str = wp.profile_name
         self._last_formula_name: str = state.formula.name
         self._last_world_seed: int = state.world_seed
         self._last_crust_budget: float = state.crust_budget
@@ -87,7 +86,7 @@ class RendererWorld(BaseChunkRenderer):
 
     def _sync_provider_state(self, state: StudioState) -> None:
         """Synchronizes world recipe, formula, scales, offsets, and LUT."""
-        wp = state.active_world_profile
+        wp = state.profiles.active_world
         formula = state.formula
         pal_name, active_lut = state.active_palette
 
@@ -147,7 +146,7 @@ class RendererWorld(BaseChunkRenderer):
 
         if world_seed_changed:
             self.provider.sync_world_seed(
-                state.world_seed, state.working_noise_profiles
+                state.world_seed, state.profiles.working_noise
             )
             self._last_world_seed = state.world_seed
             self._invalidate_preview()
@@ -193,7 +192,7 @@ class RendererWorld(BaseChunkRenderer):
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
-                net_bandwidth=state.net_bandwidth,
+                net_line_width=state.net_line_width,
                 tile_stepping_enabled=state.tile_stepping_enabled,
                 tile_size=state.tile_size,
             )
@@ -221,10 +220,11 @@ class RendererWorld(BaseChunkRenderer):
         active_lut: NDArray[np.uint8],
     ) -> None:
         """Reconstructs WorldChunkProvider when profile or formula changes."""
+        wp = state.profiles.active_world
         self.provider = WorldChunkProvider(
-            world_profile=state.active_world_profile,
-            chunk_profile=state.active_chunk_profile,
-            noise_profiles=state.working_noise_profiles,
+            world_profile=wp,
+            chunk_profile=state.profiles.active_chunk,
+            noise_profiles=state.profiles.working_noise,
             strata_lut=active_lut,
             crust_budget=state.crust_budget,
             relief_budget=state.relief_budget,
@@ -235,7 +235,7 @@ class RendererWorld(BaseChunkRenderer):
             crust_profile_key=state.world_crust_profile_key,
             net_enabled=state.net_enabled,
             net_intervals=state.net_intervals,
-            net_bandwidth=state.net_bandwidth,
+            net_line_width=state.net_line_width,
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
             compute_gradients=state.compute_gradients,
@@ -250,7 +250,7 @@ class RendererWorld(BaseChunkRenderer):
         )
         self.chunk_manager.set_provider(self.provider)
         self._invalidate_preview()
-        self._last_world_profile_key = state.active_world_profile.profile_name
+        self._last_world_profile_key = wp.profile_name
         self._last_formula_name = state.formula.name
         self._last_world_seed = state.world_seed
         self._last_crust_budget = state.crust_budget
@@ -320,7 +320,7 @@ class RendererWorld(BaseChunkRenderer):
 
     def _draw_hud(self, state: StudioState, fps: float) -> None:
         """Renders world metadata and interactive parameter table."""
-        wp = state.active_world_profile
+        wp = state.profiles.active_world
         pal_name, _ = state.active_palette
 
         step_tag = (
@@ -334,22 +334,22 @@ class RendererWorld(BaseChunkRenderer):
             (
                 f"MODE 4: PROCEDURAL WORLD | TILE STEP: {step_tag} | "
                 f"NET: {net_tag}",
-                config.COLOR_HUD_TEXT_ACTIVE,
+                theme.COLOR_HUD_TEXT_ACTIVE,
             ),
             (
                 f"RECIPE: {wp.profile_name} [SEED: {state.world_seed}] | "
                 f"PALETTE: {pal_name}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"FORMULA: {state.formula.name}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"CHUNKS : {len(self.chunk_manager.chunks)} | "
                 f"POS: ({state.cam_x:.1f}, {state.cam_y:.1f}) | "
                 f"FPS: {fps:.1f}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
         ]
 
@@ -357,7 +357,7 @@ class RendererWorld(BaseChunkRenderer):
             x=10,
             y=10,
             lines=hud_lines,
-            bg_rgba=config.COLOR_HUD_CARD_2D,
+            bg_rgba=theme.COLOR_HUD_CARD_2D,
             pad=8,
         )
 

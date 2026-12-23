@@ -1,13 +1,13 @@
 ```
- ____           __  __                         ____    ___                  __ 
-/\  _`\        /\ \/\ \          __           /\  _`\ /\_ \                /\ \
-\ \ \L\ \__  __\ \ `\\ \    ___ /\_\    ____  \ \ \L\ \//\ \    __   ___   \_\ \
- \ \ ,__/\ \/\ \\ \ , ` \  / __`\/\ \  /',__\  \ \  _ <'\ \ \ /'__`\/' _ `\/'_` \
-  \ \ \/\ \ \_\ \\ \ \`\ \/\ \L\ \ \ \/\__, `\  \ \ \L\ \\_\ \/\  __//\ \/\ \L\ \
-   \ \_\ \/`____ \\ \_\ \_\ \____/\ \_\/\____/   \ \____//\____\ \____\ \_\ \___,_\
-    \/_/  `/___/> \\/_/\/_/\/___/  \/_/\/___/     \/___/ \/____/\/____/\/_/\/__,_ /
-             /\___/                                                            
-             \/__/                                                             
+ ____           __  __                              ____    ___                      __     
+/\  _`\        /\ \/\ \          __                /\  _`\ /\_ \                    /\ \    
+\ \ \L\ \__  __\ \ `\\ \    ___ /\_\    ____     __\ \ \L\ \//\ \      __    ___    \_\ \   
+ \ \ ,__/\ \/\ \\ \ , ` \  / __`\/\ \  /',__\  /'__`\ \  _ <'\ \ \   /'__`\/' _ `\  /'_` \  
+  \ \ \/\ \ \_\ \\ \ \`\ \/\ \L\ \ \ \/\__, `\/\  __/\ \ \L\ \\_\ \_/\  __//\ \/\ \/\ \L\ \ 
+   \ \_\ \/`____ \\ \_\ \_\ \____/\ \_\/\____/\ \____\\ \____//\____\ \____\ \_\ \_\ \___,_\
+    \/_/  `/___/> \\/_/\/_/\/___/  \/_/\/___/  \/____/ \/___/ \/____/\/____/\/_/\/_/\/__,_ /
+             /\___/                                                                         
+             \/__/                                                                                                                         
 ===============================================================================
                  PYNOISEBLEND - SYSTEM SPECIFICATIONS & GUIDE
 ===============================================================================
@@ -16,7 +16,7 @@
     - For hardware constants, window settings, and tuning limits, refer
       to MANUAL.txt.
     - Recipes for spatial chunking, procedural noise, world builds, strata,
-      solar lighting, and atmosphere presets contain dedicated legends
+      solar lighting, atmosphere, and ocean presets contain dedicated legends
       directly inside their respective YAML files in profiles/.
 
 
@@ -69,10 +69,11 @@ Key Architectural Pillars:
   (InputHandler), wave math tuning (wave_tuner), matrix/world tuning
   (matrix_tuner), and UI table drawing (parameter_matrix) each live in
   focused, single-responsibility modules.
-- Engine-Wide Live Session State Machine: Edits made to a noise profile in
-  Mode 3 modify working copies in memory. Tuning a preset in Mode 3 immediately
-  updates any world layer using that preset in Mode 4, while your original YAML
-  configuration files on disk remain pristine.
+- Engine-Wide Live Session State Machine: Edits made to presets in Noise
+  (Mode 3/4), Atmosphere (Mode 6), and Ocean (Mode 7) modify working copies
+  in memory. You can freely cycle between presets without losing your edits,
+  and tuning a noise preset in Mode 3 immediately updates any world layer using
+  that preset in Mode 4, while your original YAML files on disk stay pristine.
 - Interactive 2D Parameter Matrix Deck: Modes 3 and 4 feature an on-screen
   spreadsheet-style control deck exposing all noise settings (Profile, Scale,
   Octaves, Decay, Lacunarity, Sub-sampling, Seeds, and Elevation Budget) for
@@ -98,7 +99,7 @@ Key Architectural Pillars:
   Sub-sampling, Seeds, Day Cycle, Lightmap Sub-Sample) advance strictly once
   per key tap or click, preventing keyboard auto-repeat floods from bogging
   down the CPU.
-- Universal Mousewheel Scrubbing: All six studio modes support mousewheel
+- Universal Mousewheel Scrubbing: All seven studio modes support mousewheel
   scrolling on the currently focused parameter or row. Discrete settings step
   by one increment, while continuous settings scale smoothly with live preview
   scrubbing. Holding [SHIFT] isolates the focused layer just like keyboard/drag
@@ -111,9 +112,14 @@ Key Architectural Pillars:
   of redundant per-pixel color lookups.
 - Triple-Engine Procedural Suite: Supports Simplex, Perlin, and Value Noise,
   letting you trade organic flowing ridges for raw generation speed.
-- 1-Pixel Gradient Halo: Each chunk samples an invisible 1-pixel border ring
-  around its edges before measuring slopes, guaranteeing smooth lighting and
-  contour continuity across chunk borders with zero visible seams.
+- 1-Pixel Gradient Halo & Dynamic Tile Halos: Chunks sample a 1-pixel border
+  ring around their edges before measuring slopes (and scale border halos
+  dynamically for thicker tiled contour lines), guaranteeing smooth lighting
+  and unbroken contour lines across chunk borders with zero visible seams.
+- Gradient-Normalized Screen-Space Isolines: Smooth Relief Net contour lines
+  scale their height tolerance with local terrain slope steepness, keeping
+  line thickness locked to exact screen pixels (DEFAULT_NET_LINE_WIDTH) on
+  both vertical cliffs and flat plains.
 - 1D Strata Color Look-Up Tables (LUTs): Color mapping is decoupled from math.
   Chunks pass heights through precomputed 1,024-slot color strips (like a fast
   paint-by-numbers index) in a single vectorized NumPy lookup (<0.1 ms).
@@ -137,23 +143,32 @@ Key Architectural Pillars:
   pygame.BLEND_MULT pass. Unloaded chunk areas blend seamlessly with
   world-anchored slopes from the preview so shadows never slip during panning
   or live sun orbits.
-- Living Atmosphere & Decoupled Coastal Surf (Mode 6):
-  * Clouds & Shadows: Evaluates animated volumetric clouds, sun-projected
-    cloud shadows, regional moisture, and smoothed terrain uplift on an
-    independent sub-sampled grid (2x-16x). Uses fractional sub-cell bilinear
+- Living Atmosphere & Wind Dynamics (Mode 6):
+  * Volumetric Clouds & Sub-Cell Shadows: Evaluates animated 1-3 octave clouds,
+    sun-projected shadows, regional moisture, and smoothed terrain uplift on an
+    independent sub-sampled grid (2x-8x). Uses fractional sub-cell bilinear
     interpolation so shadows glide smoothly during solar orbits without
     jumping. Cloud cores dynamically darken into deep slate-grey based on
     optical condensation thickness, keeping outer wisps white and sunlit.
-  * Coastal Surf Overlays: Completely decoupled from cloud resolution, running
-    on its own divider (WATER SUB: 1x, 2x, 4x, 8x; default 2x). Surf math is
-    evaluated strictly on visible coastal pixels via masked index slicing,
-    tapered cleanly at the waterline to eliminate stair-step edges, and
-    blitted through a tight bounding-box to eliminate full-screen clear and
-    alpha-blend overhead.
-  * Organic Shoreline Swell & Swash: Multi-frequency world-anchored wave
-    interference breaks continuous wave rings into shifting, organic coastal
-    arcs. An outward-moving, wave-synchronized swash band produces realistic
-    overlapping rollback on the wet beach sand.
+  * Compass Wind Veering & Multi-Harmonic Drift: Supports signed continuous
+    compass rotation (WIND VEER in deg/min) alongside a non-repeating
+    multi-harmonic wind meander (WIND CHNG) that naturally alternates between
+    calm steady periods and active weather shifts without distorting cloud
+    shapes.
+- Decoupled Ocean & Coastal Hydrology (Mode 7):
+  * Dedicated Coastal Surf Engine: Completely decoupled into its own YAML
+    presets (profiles/ocean.yaml) and mode, running on an independent divider
+    (WATER SUB: 1x, 2x, 4x, 8x; default 2x). Surf math evaluates strictly on
+    visible coastal pixels via masked index arrays, tapers waterline alpha to
+    prevent stair-step edges, and blits through a tight bounding box.
+  * Bi-Directional Storm-Surf Coupling: CLD SURF modulates surf width,
+    brightness, and swash reach bi-directionally around the cloud field's
+    midpoint—swelling breaking rollers under storm cores and calming bays
+    under clear skies, remaining active even when visual clouds are toggled
+    off in Mode 7.
+  * Palette Inversion & Net Awareness: Automatically mirrors the shoreline
+    depth band to [1.0 - water_level, 1.0] when color inversion ([I]) is
+    active, and silences ocean waves while Relief Net ([N]) is active.
 
 
 [2.0 PROCEDURAL GENERATION & MATHEMATICAL WAVE SYNTHESIS]
@@ -299,11 +314,11 @@ change colors wastes memory bandwidth. PyNoiseBlend eliminates that overhead:
 To measure slope steepness accurately at a chunk's edge, pixels need to peek
 one pixel across the boundary into the next chunk. When slope gradients
 (ENABLE_SLOPE_GRADIENTS) or tiled contour lines are active, the provider
-samples a 1-pixel padded border ring around the chunk, calculates slopes or
-edge crossings across the padded grid, and trims the halo away—preventing
-lighting or contour seams. When flat Mode 4 exploration has gradients
-deferred, this extra halo and gradient math are skipped completely for faster
-chunk baking.
+samples a border halo around the chunk (1px for slopes, or dynamically widened
+for thick tiled contour lines), calculates slopes or edge crossings across the
+padded grid, and trims the halo away—preventing lighting or contour seams.
+When flat Mode 4 exploration has gradients deferred, this extra halo and
+gradient math are skipped completely for faster chunk baking.
 
 Anchor-Locked Grid Projection:
 Floating-point camera positions can cause neighboring chunks to round to
@@ -412,27 +427,32 @@ scrolling fluid while preserving crisp static quality:
 - Active Scrubbing: Continuous tuning (Scale, Budget, Decay, Lacunarity,
   Azimuth, Altitude, Wind, Water Level, Swash) engages scrubbing mode and resets
   a short settle timer (SCRUB_SETTLE_DELAY). Plain camera panning (WASD or
-  unmodified Left-Drag in Modes 3–6) never triggers scrubbing because cached
+  unmodified Left-Drag in Modes 3–7) never triggers scrubbing because cached
   chunks already pan at full FPS.
+- Separate Animation Time Floor (app.py): Input/panning delta time is capped at
+  0.05s (20 FPS) to prevent movement jumps, while simulation animation clocks
+  (solar orbit, cloud drift, coastal waves) use a wider 0.10s (10 FPS) cap so
+  animations maintain true real-world pacing during heavy 1x/2x resolution
+  testing.
 - Dampened Mouse Budget Dragging: Scrubbing the Crust/Relief budget uses a
-  gentle sensitivity curve (MOUSE_BUDGET_SENSITIVITY = 0.0015), preventing
-  abrupt height jumps when frame pacing fluctuates on lower-spec hardware.
+  gentle, frame-safe sensitivity curve, preventing abrupt height jumps when
+  frame pacing fluctuates on lower-spec hardware.
 - Discrete Single-Tap Decoupling: Discrete settings (Octaves, Profile,
   Sub-sampling, Seeds, Day Cycle, Toggles) advance strictly one step per key tap,
   click, or mousewheel notch, forcing one clean rebuild without flooding CPU
   caches.
 - Mode 2 Coarse Mesh Preview: Mode 2 drops temporarily to an endpoint-aligned
   (N + 1) scrub mesh. In color view, it colors the small grid first and lets
-  SDL smoothscale stretch it; in Relief Net view, it draws crisp 1px isolines
+  SDL smoothscale stretch it; in Relief Net view, it draws crisp isolines
   using coarse-cell culling.
-- Modes 3, 4, 5 & 6 Single-Pass Viewport Preview: Instead of rebuilding ~200
+- Modes 3 through 7 Single-Pass Viewport Preview: Instead of rebuilding ~200
   chunks on every drag pixel or wheel notch, BaseChunkRenderer samples one
   compact screen-sized grid via provider.sample_viewport_field() (skipping
   per-chunk slope math) and records its world origin and sample spacing.
 - Instant Mouse Release & Seamless Progressive Settle: Releasing a mouse drag
   settles immediately (and keyboard/wheel tuning settles after
-  SCRUB_SETTLE_DELAY). Mode 2 snaps straight back to full detail; Modes 3, 4,
-  5, and 6 flush stale chunks, keep the preview underneath as a camera-synced
+  SCRUB_SETTLE_DELAY). Mode 2 snaps straight back to full detail; Modes 3–7
+  flush stale chunks, keep the preview underneath as a camera-synced
   backdrop, and refill chunks from the center outward under the frame budget.
 
 Stable True-Resolution Execution:
@@ -481,35 +501,49 @@ turning Greyscale into a negative view or flipping ocean/mountain polarity.
 
 [6.0 THE UNIFIED TERRAIN STUDIO & INSPECTION SUITE]
 -------------------------------------------------------------------------------
-PyNoiseBlend includes a six-mode interactive workbench under studio/:
+PyNoiseBlend includes a seven-mode interactive workbench under studio/:
 
 The Modular Studio Architecture (studio/):
 - Session State Store (state.py): Coordinates shared formulas, budgets,
   palettes, camera coordinates, active mode flags, scrub timers, lighting
-  overrides, atmosphere settings, and the seed typing buffer.
-- Wave & Matrix Tuning Controllers (wave_tuner.py, matrix_tuner.py):
+  overrides, working atmosphere/ocean values, and the seed typing buffer.
+- Profile Registry (profile_registry.py): Loads all YAML presets (Chunk,
+  Noise, World, Strata, Lighting, Atmosphere, Ocean), maintains working clones
+  in memory so disk files stay pristine, and handles preset cycling/resets.
+- Studio Theme (theme.py): Holds internal UI colors for HUD cards, borders,
+  selection highlights, and 1D oscilloscope plots.
+- Mode Tuners (studio/tuners/):
   * wave_tuner.py isolates Mode 1/2 channel validity, focus cycling (UP/DOWN
     for rows, SHIFT+UP/DOWN for channels), wave offset shifting, and cycle
     frequency scaling with 2D center anchoring.
   * matrix_tuner.py isolates Mode 3/4 row/column navigation, world-layer
     offset shifting, parameter stepping, camera-anchored proportional scale
     math, dynamic budget scrubbing, and noise/world resets.
-- Input Router (input_handler.py): Pure Pygame event polling and continuous
-  held-key handling dispatching actions to wave_tuner, matrix_tuner, and state.
+  * lighting_tuner.py (Mode 5), atmosphere_tuner.py (Mode 6), and
+    ocean_tuner.py (Mode 7) own their Control Deck row schemas, discrete
+    stepping, continuous scrubbing, and safety bounds, sharing common helpers
+    via deck_helpers.py.
+- Input Router (input_handler.py): Pure Pygame event polling, mouse drag
+  tracking, wheel routing, and held-key handling delegating to the tuners.
 
 Shared Base & Chunk Renderers (studio/renderers/):
 - BaseRenderer (base_renderer.py): Provides shared monospace typography,
   auto-sizing HUD cards backed by a bounded translucent surface cache (avoiding
-  per-frame alpha surface allocations), and the unified two-line studio dock.
+  per-frame alpha surface allocations), and the adaptive studio footer (2-line
+  shortcut bar in Modes 1–2, 3-line navigation/editing dock in Modes 3–7).
 - BaseChunkRenderer (base_chunk_renderer.py): Extends BaseRenderer for Modes
-  3, 4, 5, and 6, managing coarse live previews, culled 1px isoline previews,
+  3, 4, 5, 6, and 7, managing coarse live previews, culled isoline previews,
   world-locked tile previews, world-origin tracking for hybrid lighting, and
   progressive center-outward chunk refinement.
+- BaseWorldLightingRenderer (base_world_lighting_renderer.py): Extends
+  BaseChunkRenderer for Modes 5–7, unifying world-source switching (Mode 4
+  live vs. world.yaml builds), solar orbit clock updates, RGBA overlay scaling,
+  and Control Deck table rendering.
 - Parameter Matrix Deck (parameter_matrix.py): Standalone UI renderer drawing
   the interactive multi-column parameter spreadsheet (also using a cached
   translucent backdrop) and registering cell and tab click hitboxes.
 
-The 6 Studio Viewports (studio/renderers/):
+The 7 Studio Viewports (studio/renderers/):
 
 1. Mode 1: 1D Wave Oscilloscope (renderer_1d.py):
    - Four vertically stacked signal plots: Base Detail D(x), Relief Multiplier
@@ -605,52 +639,69 @@ The 6 Studio Viewports (studio/renderers/):
      Time-of-Day, Exposure, Lightmap Sub-Sample, and master Elevation Budget.
      All rows support discrete stepping, dragging, or mousewheel scrolling.
 
-6. Mode 6: Atmosphere & Ocean Studio (renderer_atmosphere.py):
+6. Mode 6: Atmosphere & Weather Studio (renderer_atmosphere.py):
    - Builds on Mode 5's terrain streaming and 3D solar lighting with animated
-     weather and ocean overlays.
+     volumetric clouds, sub-cell shadows, and dynamic wind physics.
    - Volumetric Clouds & Sub-Cell Shadows (world/atmosphere/cloud_engine.py):
-     Evaluates 1-3 octave Value Noise with meandering wind drift and secondary
-     turbulence. Cloud cores darken into deep slate-grey based on optical
-     thickness, keeping outer wisps bright and sunlit. Shadows use fractional
-     sub-cell bilinear interpolation to glide smoothly across the ground
-     during solar orbits without stepping artifacts.
+     Evaluates 1-3 octave Value Noise with secondary morphing turbulence. Cloud
+     cores darken into deep slate-grey based on optical thickness, keeping
+     outer wisps bright and sunlit. Shadows use fractional sub-cell bilinear
+     interpolation to glide smoothly across the ground during solar orbits
+     without stepping artifacts.
+   - Wind Veering & Multi-Harmonic Drift: WIND VEER rotates WIND ANG smoothly
+     in real time (degrees per minute, positive or negative), while WIND CHNG
+     drives an incommensurate multi-harmonic meander for organic calm/active
+     weather cycles.
    - Regional Moisture & Mountain Uplift: Combines a static macro moisture field
      with a block-smoothed terrain halo so clouds naturally gather over humid
      basins and high mountain ranges.
-   - Decoupled Coastal Surf Engine (world/atmosphere/water_engine.py):
-     Renders breaking surf on its own independent divider (WATER SUB: 1x, 2x,
-     4x, 8x). Evaluates only coastal pixels using masked index arrays, fades
-     waterline alpha smoothly to prevent stair-stepping, and blits through a
-     tight bounding box for high frame rates. Multi-frequency world-anchored
-     sine interference breaks wave rings into shifting coastal arcs, while an
-     outward-moving, synchronized swash wave produces organic beach rollback.
-   - Atmosphere Control Deck: 30-row interactive deck exposing:
-     Preset, World, Scale, Sub-Sample, Clouds, Shadows, Cloud Scale, Octaves,
-     Coverage, Sharpness, Opacity, Self-Shade, Wind Speed, Wind Angle,
-     Altitude, Shadow Strength, Moisture, Uplift, Water toggle, Water Sub,
-     Water Level, Wave Speed, Foam Strength, Foam Width, Surf Frequency,
-     Swash Width, Swash Strength, Cloud Surf Boost, Orbit Speed, and Time/Day.
+   - Atmosphere Control Deck: Focused 22-row interactive deck exposing Preset,
+     World, Scale, Sub-Sample, Clouds, Shadows, Cloud Scale, Octaves, Coverage,
+     Sharpness, Opacity, Self-Shade, Wind Speed, Wind Angle, Wind Veer, Wind
+     Change, Altitude, Shadow Strength, Moisture, Uplift, Orbit Speed, and
+     Time/Day. All edits persist per preset in memory during the session.
+
+7. Mode 7: Ocean & Coastal Hydrology Studio (renderer_ocean.py):
+   - Dedicated coastal surf workbench powered by profiles/ocean.yaml and
+     world/ocean/water_engine.py, sharing live terrain, 3D solar lighting, and
+     Mode 6's CloudEngine instance.
+   - Decoupled Coastal Surf Engine: Renders breaking surf on its own
+     independent divider (WATER SUB: 1x, 2x, 4x, 8x). Evaluates only coastal
+     pixels using masked index arrays, fades waterline alpha smoothly to
+     prevent stair-stepping, and blits through a tight bounding box.
+   - Smooth Sea Shading & Cloud Preview: SEA SHADE toggles underwater terrain
+     hillshading (OFF by default, smoothly flattening terrain slopes below
+     Water Level while keeping day/night ambient tinting and cloud shadows).
+     CLOUDS toggles visible cloud/shadow compositing on or off, while CLD SURF
+     remains active to amplify surf under storms and calm clear bays.
+   - Palette Inversion & Net Awareness: Mirrors water depth evaluation to
+     [1.0 - water_level, 1.0] when palette inversion ([I]) is toggled on, and
+     silences waves automatically in Relief Net ([N]) mode.
+   - Ocean Control Deck: Clean 17-row interactive deck exposing Preset, World,
+     Scale, Clouds Preview, Water, Sea Shade, Water Sub-Sample, Water Level,
+     Wave Speed, Foam Strength, Foam Width, Surf Frequency, Swash Width, Swash
+     Strength, Cloud Surf Boost, Orbit Speed, and Time/Day.
 
 
 [7.0 GLOBAL TILE STEPPING & COARSE CENTROID EVALUATION]
 -------------------------------------------------------------------------------
 Pressing [SPACE] and [SHIFT + SPACE] cycles terrain through a power-of-two tile
-quantization ring across all six modes:
+quantization ring across all seven modes:
     OFF (Smooth) -> 4px -> 8px -> 16px -> OFF
 
 Coarse Centroid Grid Evaluation (Up to 98% Less Math):
 Instead of evaluating every pixel and rounding afterward, tile mode evaluates
 waves or noise strictly at the center point of each tile block (for example,
 64 points per 128x128 chunk at 16px tiles instead of 16,384). In Mode 2 and
-Mode 3/4/5/6 scrubbing previews, the tiny tile array is colored directly and
+Modes 3–7 scrubbing previews, the tiny tile array is colored directly and
 stretched in SDL via pygame.transform.scale(), keeping zooming and panning
 fluid.
 
 Global World-Space Tile Anchoring & Sub-Tile Halo Alignment:
-In streaming Modes 3, 4, 5, and 6, tile coordinates snap strictly to global
+In streaming Modes 3 through 7, tile coordinates snap strictly to global
 multiples of tile_size:
     snapped = (floor(world_coord / tile_size) + 0.5) * tile_size
-When chunks request a 1-pixel outer halo (such as wx - 1.0) for seamless edge
+When chunks request an outer halo (such as wx - halo) for seamless edge
 contours, tiled grid evaluation aligns blocks to global tile boundaries and
 slices by the exact sub-tile remainder, keeping retro pixel blocks and chunk
 seams locked cleanly to world coordinates during panning with zero jitter.
@@ -658,28 +709,33 @@ seams locked cleanly to world coordinates during panning with zero jitter.
 
 [8.0 SHARED TOPOGRAPHICAL RELIEF NET (ISOLINE ENGINE)]
 -------------------------------------------------------------------------------
-Pressing [N] toggles Topographical Relief Net mode across Modes 1 through 6:
+Pressing [N] toggles Topographical Relief Net mode across Modes 1 through 7:
 - In 1D: Replaces solid vertical color fills with a multi-colored trace curve.
-- In 2D, 3, 4, 5, and 6: Switches raster terrain to a dark slate blueprint
+- In 2D and Modes 3–7: Switches raster terrain to a dark slate blueprint
   contour map drawn with elevation isoline bands (like a hiking map).
 
 The Multi-Kernel Evaluation Engine (core/contour_engine.py):
-- Single-Pass Band Kernel (Settled Smooth Mode): Measures distance to the
-  nearest contour interval in one vectorized pass; draw_contour_net_to_surface
-  reuses preallocated scratch buffers and writes only contour pixels in place.
+- Gradient-Normalized Screen-Space Line Width (Settled Smooth Mode):
+  Previously, checking a fixed elevation window caused contour bands to swell
+  into thick blobs on flat ground and pinch thin on steep cliffs. Now,
+  tolerance scales directly with local slope steepness:
+    tolerance = (line_width * 0.5) * ||grad(h)|| * intervals
+  This produces crisp, uniform lines measured in exact screen pixels
+  (DEFAULT_NET_LINE_WIDTH) everywhere, while skipping completely flat plains.
 - Coarse-Cell Culled Kernel (Smooth Live Scrubbing Mode): Inspects the 4
   corners of each 4x coarse grid cell first and skips the ~80–90% of cells that
   do not cross a contour line. Only active cells are interpolated at full
-  screen resolution, keeping 1px contour lines razor sharp while scrubbing.
+  screen resolution, applying the same slope-normalized pixel width during
+  live scrubbing.
 - Full-Res Discrete Tile Mode: Checks cardinal neighbor elevation crossings
-  across a 1-pixel world halo so tiled chunks draw seamless step outlines
-  without gaps along chunk borders. Toggling Net or changing palettes while
-  tile stepping is active triggers a fast halo-aware chunk refresh so boundary
-  contour lines remain unbroken across all tile sizes (4px, 8px, 16px).
+  across a dynamically sized pixel halo so tiled chunks draw seamless step
+  outlines widened to DEFAULT_NET_LINE_WIDTH (clamped to tile_size) without
+  gaps along chunk borders. Toggling Net or changing palettes while tile
+  stepping is active triggers a fast halo-aware chunk refresh.
 - Tiled Edge Preview Kernel (draw_tile_contour_edges_to_surface): Computes
   directional vertical and horizontal tile-crossing edges directly from compact
-  grids via bake_tile_contour_edges and stamps them through one shared helper
-  for instant Mode 2 and Mode 3/4/5/6 scrubbing previews.
+  grids via bake_tile_contour_edges and stamps widened slices through one
+  shared helper for instant Mode 2 and Modes 3–7 scrubbing previews.
 
 
 [9.0 FORMULA CATALOG & 2D PRESETS]
@@ -728,34 +784,37 @@ values). Left-drag panning and layer shifting stay unchanged.
 
 VIEWPORT & GENERAL NAVIGATION:
 -------------------------------------------------------------------------------
-    1 - 6               : Switch Viewport Mode:
+    1 - 7               : Switch Viewport Mode:
                             [1] 1D Wave Oscilloscope
                             [2] 2D Spatial Synthesizer
                             [3] Raw Noise Inspector
                             [4] Endless World Explorer
                             [5] Solar Lighting Studio
-                            [6] Atmosphere & Ocean Studio
+                            [6] Atmosphere & Weather Studio
+                            [7] Ocean & Coastal Hydrology Studio
 
     TAB / SHIFT + TAB   : Cycle active mathematical formula forward / backward
                           (Modes 1, 2, and 4; automatically dims silenced
                           layers in Mode 4 matrix), or cycle active World
-                          source in Modes 5 and 6 (MODE 4 (LIVE) and
+                          source in Modes 5, 6, and 7 (MODE 4 (LIVE) and
                           world.yaml).
 
     B / SHIFT + B       : Cycle active YAML Build / Noise Profile (Modes 3
-                          and 4), Solar Lighting Preset (Mode 5), or
-                          Atmosphere Preset (Mode 6).
+                          and 4), Solar Lighting Preset (Mode 5), Atmosphere
+                          Preset (Mode 6), or Ocean Preset (Mode 7).
 
-    WASD                : Pan camera smoothly across terrain (Modes 3, 4, 5,
-                          and 6).
+    WASD                : Pan camera smoothly across terrain (Modes 3 - 7).
+
+    BACKSPACE / HOME    : Instantly snap camera coordinates back to origin
+                          (0.0, 0.0) in any mode without resetting parameters.
 
     UP / DOWN           : Cycle active wave panel/channel focus (Modes 1 & 2)
-                          or move parameter deck row (Modes 3, 4, 5, & 6).
+                          or move parameter deck row (Modes 3 - 7).
 
     SHIFT + UP / DOWN   : Cycle layer channels (Mode 2) or layer columns (Mode 4).
 
     MOUSEWHEEL          : Scales or steps the focused parameter or layer across
-                          all 6 modes. Automatically engages live scrubbing for
+                          all 7 modes. Automatically engages live scrubbing for
                           continuous parameters and settles when scrolling stops.
                           (With [SHIFT]: isolates only the focused layer in
                           Modes 1, 2, and 4).
@@ -764,14 +823,18 @@ VIEWPORT & GENERAL NAVIGATION:
 
     C / SHIFT + C       : Cycle active color palette forward / backward.
 
-    I                   : Toggle palette color inversion on/off.
+    I                   : Toggle palette color inversion on/off (also mirrors
+                          the ocean waterline depth band in Mode 7).
     P                   : Toggle spatial perspective (Mode 2 only: Radial/Warped).
-    N                   : Toggle Topographical Relief Net / 1D Vector trace.
+    N                   : Toggle Topographical Relief Net / 1D Vector trace
+                          (automatically silences ocean waves in Mode 7).
 
-    R                   : Reset ALL parameters, wave cycles, noise profiles,
-                          elevation budget, lighting settings, and camera
-                          coordinates to defaults.
-    SHIFT + R           : Reset ONLY the focused layer back to defaults.
+    R                   : Reset active mode's parameters back to defaults while
+                          preserving your current camera coordinates (cam_x,
+                          cam_y). Resets in Modes 5, 6, and 7 are strictly
+                          isolated from one another and preserve Mode 4 terrain.
+    SHIFT + R           : Reset ONLY the focused layer or active preset back
+                          to baseline defaults.
 
     ESCAPE / CLOSE      : Clean application shutdown (or cancels seed typing).
 
@@ -854,18 +917,16 @@ SOLAR CONTROL DECK CONTROLS (MODE 5):
 
 ATMOSPHERE CONTROL DECK CONTROLS (MODE 6):
 -------------------------------------------------------------------------------
-    UP / DOWN           : Move row focus across all 30 Atmosphere Control Deck
+    UP / DOWN           : Move row focus across all 22 Atmosphere Control Deck
                           settings (Preset, World, Scale, Sub-Sample, Clouds,
                           Shadows, Cloud Scale, Octaves, Coverage, Sharpness,
-                          Opacity, Self-Shade, Wind Speed, Wind Angle,
-                          Altitude, Shadow Strength, Moisture, Uplift, Water,
-                          Water Sub, Water Level, Wave Speed, Foam Strength,
-                          Foam Width, Surf Frequency, Swash Width, Swash
-                          Strength, Cloud Surf Boost, Orbit Speed, Time/Day).
+                          Opacity, Self-Shade, Wind Speed, Wind Angle, Wind
+                          Veer, Wind Change, Altitude, Shadow Strength,
+                          Moisture, Uplift, Orbit Speed, Time/Day).
 
     LEFT MOUSE CLICK    : - On Discrete Rows (Preset, World, Sub-Sample,
-                            Clouds, Shadows, Octaves, Water, Water Sub,
-                            Orbit Speed): Steps forward (+1) or toggles.
+                            Clouds, Shadows, Octaves, Orbit Speed): Steps
+                            forward (+1) or toggles.
                           - On Continuous Rows: Focuses row for dragging.
 
     RIGHT MOUSE CLICK   : On Discrete Rows: Steps backward (-1) or toggles.
@@ -873,12 +934,38 @@ ATMOSPHERE CONTROL DECK CONTROLS (MODE 6):
 
     RIGHT DRAG / WHEEL /: Smoothly zooms unified world Scale (proportionally
     HOLD LEFT / RIGHT     clamped across all active layers) or scrubs any
-                          continuous cloud, wind, water, swash, or solar
-                          parameter.
+                          continuous cloud, wind, or solar parameter.
 
     TAP LEFT / RIGHT    : Steps discrete rows by 1 or toggles ON/OFF.
 
     LEFT DRAG           : Pan camera across animated terrain at 60 FPS.
+
+
+OCEAN CONTROL DECK CONTROLS (MODE 7):
+-------------------------------------------------------------------------------
+    UP / DOWN           : Move row focus across all 17 Ocean Control Deck
+                          settings (Preset, World, Scale, Clouds Preview,
+                          Water, Sea Shade, Water Sub, Water Level, Wave Speed,
+                          Foam Strength, Foam Width, Surf Frequency, Swash
+                          Width, Swash Strength, Cloud Surf Boost, Orbit Speed,
+                          Time/Day).
+
+    LEFT MOUSE CLICK    : - On Discrete Rows (Preset, World, Clouds Preview,
+                            Water, Sea Shade, Water Sub, Orbit Speed): Steps
+                            forward (+1) or toggles.
+                          - On Continuous Rows: Focuses row for dragging.
+
+    RIGHT MOUSE CLICK   : On Discrete Rows: Steps backward (-1) or toggles.
+    (or SHIFT + LMB)
+
+    RIGHT DRAG / WHEEL /: Smoothly zooms unified world Scale (proportionally
+    HOLD LEFT / RIGHT     clamped across all active layers) or scrubs any
+                          continuous water, foam, swash, storm-surf, or solar
+                          parameter.
+
+    TAP LEFT / RIGHT    : Steps discrete rows by 1 or toggles ON/OFF.
+
+    LEFT DRAG           : Pan camera across animated coastline at 60 FPS.
 
 
 [11.0 PYBIWIS 2.0 (OBJECT OCCUPANCY & OBSTACLE ROADMAP)]
@@ -901,29 +988,29 @@ However, future world layers will spawn impassable procedural objects:
 
 pynoiseblend/
 │
-├── config.py                     # Hardware, display, rates, clamps & colors
+├── config.py                     # User-facing display, startup & profile cfg
 ├── main.py                       # Root entry point; boots studio.app.run_app()
 ├── README.md                     # Master architecture & technical specification
 ├── MANUAL.txt                    # Configuration manual & field guide
 │
 ├── profiles/                     # Data-Driven Recipe Library
-│   ├── atmosphere.yaml           # Cloud, wind, moisture, surf & swash presets
+│   ├── atmosphere.yaml           # Cloud, wind veer/change, moisture & uplift
 │   ├── chunk.yaml                # Spatial chunk presets (PERFORMANT, BALANCED)
 │   ├── lighting.yaml             # Solar lighting & day/night presets
 │   ├── noise.yaml                # Raw noise presets (Simplex, Perlin, Value)
+│   ├── ocean.yaml                # Ocean, coastal surf, swash & storm presets
 │   ├── strata.yaml               # Biome color ramps & terrain speed modifiers
 │   └── world.yaml                # World builds (seed & noise layer bindings)
 │
 ├── core/                         # Mathematical & Procedural Kernel (Pure NumPy)
-│   ├── contour_engine.py         # Shared culled, in-place & tile isoline kernel
+│   ├── contour_engine.py         # Slope-normalized, culled & tile isoline kernel
 │   ├── formulas.py               # Master 11-formula catalog, presets & 2D specs
 │   └── wave_synthesizer.py       # 1D/2D wave math, dynamic centers & meshes
 │
 ├── world/                        # Spatial World & Streaming Engine
-│   ├── atmosphere/               # Living Atmosphere & Ocean Subsystem
+│   ├── atmosphere/               # Living Atmosphere & Weather Subsystem
 │   │   ├── atmosphere_profile.py # AtmosphereProfile data model & YAML loader
-│   │   ├── cloud_engine.py       # Padded clouds, sub-cell shadows & dark cores
-│   │   └── water_engine.py       # Masked surf, world-locked arcs & sync swash
+│   │   └── cloud_engine.py       # Padded clouds, sub-cell shadows & dark cores
 │   │
 │   ├── chunks/                   # Spatial Chunking Sub-Package
 │   │   ├── chunk.py              # Chunk container (elevation, gradients, surf)
@@ -944,6 +1031,10 @@ pynoiseblend/
 │   │   ├── time_clock.py         # Normalized orbit clock & pause controller
 │   │   └── viewport_height_sampler.py # Chunk & fallback slope/elev strider
 │   │
+│   ├── ocean/                    # Ocean & Coastal Hydrology Subsystem
+│   │   ├── ocean_profile.py      # OceanProfile data model & YAML loader
+│   │   └── water_engine.py       # Masked surf, storm contrast & sync swash
+│   │
 │   └── strata/                   # Continuous Strata Color Subsystem
 │       ├── strata_keyframe.py    # StrataKeyframe data model
 │       ├── strata_profile.py     # StrataProfile container & pre-baked LUTs
@@ -951,19 +1042,28 @@ pynoiseblend/
 │
 ├── studio/                       # Developer Inspection & Wave Math Preview Suite
 │   ├── app.py                    # Master studio lifecycle manager & main loop
-│   ├── state.py                  # Session state store, timers & seed modal
 │   ├── input_handler.py          # Unified mouse, wheel & keyboard router
-│   ├── matrix_tuner.py           # Modes 3/4 matrix stepping, scaling & resets
-│   ├── wave_tuner.py             # Modes 1/2 channel focus, shifts & scaling
+│   ├── profile_registry.py       # YAML profile loader, working clones & cycler
+│   ├── state.py                  # Session state store, timers & seed modal
+│   ├── theme.py                  # Studio UI, HUD & oscilloscope colors
+│   ├── tuners/                   # Mode-Specific Parameter & Navigation Tuners
+│   │   ├── atmosphere_tuner.py   # Mode 6 Atmosphere Control Deck tuner
+│   │   ├── deck_helpers.py       # Shared stepping, clamping & scale helpers
+│   │   ├── lighting_tuner.py     # Mode 5 Solar Control Deck tuner
+│   │   ├── matrix_tuner.py       # Modes 3/4 matrix stepping, scaling & resets
+│   │   ├── ocean_tuner.py        # Mode 7 Ocean Control Deck tuner
+│   │   └── wave_tuner.py         # Modes 1/2 channel focus, shifts & scaling
 │   └── renderers/                # Modular Viewport Renderers
-│       ├── base_renderer.py      # Shared typography, HUD cards & 2-line dock
+│       ├── base_renderer.py      # Typography, HUD cards & 2/3-line footer
 │       ├── base_chunk_renderer.py# Chunk preview, scrub & progressive refine
+│       ├── base_world_lighting_renderer.py # Shared Modes 5-7 base renderer
 │       ├── parameter_matrix.py   # Interactive parameter matrix deck UI widget
 │       ├── renderer_1d.py        # Mode 1: 1D Wave Oscilloscope
 │       ├── renderer_2d_synth.py  # Mode 2: 2D Spatial Synthesizer & Net
-│       ├── renderer_atmosphere.py# Mode 6: Atmosphere & Ocean Studio
+│       ├── renderer_atmosphere.py# Mode 6: Atmosphere & Weather Studio
 │       ├── renderer_lighting.py  # Mode 5: Solar Lighting & Hillshading Studio
 │       ├── renderer_noise.py     # Mode 3: Raw Noise Explorer
+│       ├── renderer_ocean.py     # Mode 7: Ocean & Coastal Hydrology Studio
 │       └── renderer_world.py     # Mode 4: Procedural World Explorer
 │
 └── utils/                        # Generic Utilities, Resampling & Noise Engines

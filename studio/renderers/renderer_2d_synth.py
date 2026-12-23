@@ -13,6 +13,7 @@ from core.contour_engine import (
     draw_tile_contour_edges_to_surface,
 )
 from core.formulas import PRESETS_2D
+from studio import theme
 from studio.renderers.base_renderer import BaseRenderer
 from studio.state import StudioState
 
@@ -45,6 +46,7 @@ class Renderer2DSynth(BaseRenderer):
                     intervals=state.net_intervals,
                     tile_size=state.tile_size,
                     bg_color=config.COLOR_NET_BACKGROUND,
+                    line_width=state.net_line_width,
                 )
             else:
                 self._render_net_surface(heightfield, lut, state)
@@ -116,7 +118,7 @@ class Renderer2DSynth(BaseRenderer):
                 coarse_wh=np.ascontiguousarray(heightfield.T),
                 lut=lut,
                 intervals=state.net_intervals,
-                bandwidth=state.net_bandwidth,
+                line_width=state.net_line_width,
                 bg_color=config.COLOR_NET_BACKGROUND,
             )
             return
@@ -128,7 +130,7 @@ class Renderer2DSynth(BaseRenderer):
             heightfield_wh=scratch.field_buf,
             lut=lut,
             intervals=state.net_intervals,
-            bandwidth=state.net_bandwidth,
+            line_width=state.net_line_width,
             bg_color=config.COLOR_NET_BACKGROUND,
             scratch=scratch,
         )
@@ -161,23 +163,23 @@ class Renderer2DSynth(BaseRenderer):
             (
                 f"MODE 2: 2D SPATIAL SYNTHESIZER | TILE: {step_tag} | "
                 f"NET: {net_tag}",
-                config.COLOR_HUD_TEXT_ACTIVE,
+                theme.COLOR_HUD_TEXT_ACTIVE,
             ),
             (
                 f"PALETTE: {pal_name} | PERSP: {persp_tag}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"PRESET [{p_idx}/{total_p}] [{type_tag}] {preset.name}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"MATH  : {preset.shorthand}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"STATS : FPS: {fps:.1f} | VIEW: {self.width}x{self.height}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
         ]
 
@@ -185,7 +187,7 @@ class Renderer2DSynth(BaseRenderer):
             x=10,
             y=10,
             lines=hud_lines,
-            bg_rgba=config.COLOR_HUD_CARD_2D,
+            bg_rgba=theme.COLOR_HUD_CARD_2D,
             pad=8,
         )
 
@@ -202,7 +204,7 @@ class Renderer2DSynth(BaseRenderer):
         state: StudioState,
     ) -> None:
         """Draws channel strip and records clickable layer hitboxes."""
-        col_active = config.COLOR_INPUT_ACTIVE
+        col_active = theme.COLOR_INPUT_ACTIVE
         col_muted = (140, 145, 155)
         col_divider = (80, 85, 95)
         col_label = (220, 220, 220)
@@ -275,13 +277,13 @@ class Renderer2DSynth(BaseRenderer):
         box_h = (line_h * 2) + 6 + (pad * 2)
 
         bg_surf = self.get_translucent_card_surface(
-            box_w, box_h, config.COLOR_HUD_CARD_2D
+            box_w, box_h, theme.COLOR_HUD_CARD_2D
         )
         self.screen.blit(bg_surf, (x, y))
 
         pygame.draw.rect(
             self.screen,
-            config.COLOR_SELECTION,
+            theme.COLOR_SELECTION,
             (x, y, box_w, box_h),
             2,
         )
@@ -301,7 +303,7 @@ class Renderer2DSynth(BaseRenderer):
                 if state.selected_panel_index == ch_id:
                     pygame.draw.rect(
                         self.screen,
-                        config.COLOR_SELECTION,
+                        theme.COLOR_SELECTION,
                         hitbox,
                         2,
                     )
@@ -320,7 +322,7 @@ class Renderer2DSynth(BaseRenderer):
         if is_bdg_focus:
             pygame.draw.rect(
                 self.screen,
-                config.COLOR_SELECTION,
+                theme.COLOR_SELECTION,
                 bdg_rect,
                 2,
             )

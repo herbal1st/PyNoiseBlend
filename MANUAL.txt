@@ -1,12 +1,12 @@
- ____           __  __                         ____    ___                  __ 
-/\  _`\        /\ \/\ \          __           /\  _`\ /\_ \                /\ \
-\ \ \L\ \__  __\ \ `\\ \    ___ /\_\    ____  \ \ \L\ \//\ \    __   ___   \_\ \
- \ \ ,__/\ \/\ \\ \ , ` \  / __`\/\ \  /',__\  \ \  _ <'\ \ \ /'__`\/' _ `\/'_` \
-  \ \ \/\ \ \_\ \\ \ \`\ \/\ \L\ \ \ \/\__, `\  \ \ \L\ \\_\ \/\  __//\ \/\ \L\ \
-   \ \_\ \/`____ \\ \_\ \_\ \____/\ \_\/\____/   \ \____//\____\ \____\ \_\ \___,_\
-    \/_/  `/___/> \\/_/\/_/\/___/  \/_/\/___/     \/___/ \/____/\/____/\/_/\/__,_ /
-             /\___/                                                            
-             \/__/                                                             
+ ____           __  __                              ____    ___                      __     
+/\  _`\        /\ \/\ \          __                /\  _`\ /\_ \                    /\ \    
+\ \ \L\ \__  __\ \ `\\ \    ___ /\_\    ____     __\ \ \L\ \//\ \      __    ___    \_\ \   
+ \ \ ,__/\ \/\ \\ \ , ` \  / __`\/\ \  /',__\  /'__`\ \  _ <'\ \ \   /'__`\/' _ `\  /'_` \  
+  \ \ \/\ \ \_\ \\ \ \`\ \/\ \L\ \ \ \/\__, `\/\  __/\ \ \L\ \\_\ \_/\  __//\ \/\ \/\ \L\ \ 
+   \ \_\ \/`____ \\ \_\ \_\ \____/\ \_\/\____/\ \____\\ \____//\____\ \____\ \_\ \_\ \___,_\
+    \/_/  `/___/> \\/_/\/_/\/___/  \/_/\/___/  \/____/ \/___/ \/____/\/____/\/_/\/_/\/__,_ /
+             /\___/                                                                         
+             \/__/                                                                                       
 ===============================================================================
                  PYNOISEBLEND - CONFIGURATION MANUAL & FIELD GUIDE
 ===============================================================================
@@ -14,9 +14,9 @@
 [!] CROSS-REFERENCE NOTICE:
     - This manual covers global runtime and simulation variables in config.py.
     - Specialized recipes for spatial chunking, procedural noise algorithms,
-      composite world builds, strata color ramps, and solar lighting have
-      dedicated legends directly inside their respective YAML files in the
-      profiles/ folder.
+      composite world builds, strata color ramps, solar lighting, atmosphere,
+      and ocean presets have dedicated legends directly inside their respective
+      YAML files in the profiles/ folder.
     - For system architecture specifications, math formulas, and memory
       flow rules, refer to README.md.
 
@@ -51,8 +51,9 @@ DEFAULT_VIEW_MODE             : Studio viewport loaded immediately on boot:
                                   3 = Mode 3: Raw Procedural Noise Explorer
                                   4 = Mode 4: Endless Procedural World Explorer
                                   5 = Mode 5: Solar Lighting Studio
-                                  6 = Mode 6: Atmosphere & Ocean Studio
-                                Metric: Mode selector [1 - 6] (int).
+                                  6 = Mode 6: Atmosphere & Weather Studio
+                                  7 = Mode 7: Ocean & Coastal Hydrology Studio
+                                Metric: Mode selector [1 - 7] (int).
 
 DEFAULT_TILE_SIZE             : Default block width and height when retro tile
                                 pixelation is toggled on.
@@ -78,7 +79,7 @@ WARP_FACTOR                   : Curvature strength used by Mode 2's Warped
 DEFAULT_NET_ENABLED           : Initial state of the Topographical Relief Net
                                 (contour line blueprint) on launch. In Mode 1,
                                 swaps solid ribbon fills for a colored line;
-                                in Modes 2-6, swaps textured terrain for
+                                in Modes 2-7, swaps textured terrain for
                                 razor-sharp elevation isolines.
                                 Metric: Toggle boolean (bool).
 
@@ -87,16 +88,19 @@ DEFAULT_NET_INTERVALS         : Number of elevation steps slicing terrain from
                                 steps create N + 1 distinct contour lines.
                                 Metric: Slice count (float).
 
-DEFAULT_NET_BANDWIDTH         : Line thickness tolerance used in smooth mode
-                                to draw continuous, unbroken contour bands.
-                                Metric: Normalized height tolerance (float).
+DEFAULT_NET_LINE_WIDTH        : Exact screen thickness for elevation contour
+                                lines in both smooth and tiled Relief Net
+                                modes. Smooth mode scales tolerance by terrain
+                                slope so lines remain uniform everywhere; tile
+                                mode clamps thickness to the active tile size.
+                                Metric: Screen pixels (float).
 
 COLOR_NET_BACKGROUND          : Slate background color drawn behind contour
                                 lines when Relief Net view is active.
                                 Metric: RGB color tuple (int, int, int).
 
 
-[MATHEMATICAL ELEVATION BUDGETS]
+[INITIAL ELEVATION & WAVE DEFAULTS]
 -------------------------------------------------------------------------------
 CRUST_BUDGET                  : Initial startup height share reserved for
                                 Continental Crust (broad tectonic plates). In
@@ -110,35 +114,6 @@ RELIEF_BUDGET                 : Initial startup height share reserved for local
                                 base detail hills and mountain peaks.
                                 Metric: Height fraction [0.0 - 1.0] (float).
 
-MIN_RELIEF_FACTOR             : Safety floor ensuring that even in the lowest,
-                                flattest plains, tiny ground undulations do
-                                not vanish into total flatness.
-                                Metric: Multiplier floor [0.0 - 1.0] (float).
-
-CRUST_BUDGET_MIN              : Lowest allowed share for Continental Crust when
-                                scrubbing the budget live. Prevents crust from
-                                hitting zero so landmasses maintain a baseline.
-                                Metric: Fraction floor [0.0 - 1.0] (float).
-
-CRUST_BUDGET_MAX              : Highest allowed share for Continental Crust
-                                when scrubbing live. Leaves room for at least
-                                some local hill and mountain relief.
-                                Metric: Fraction ceiling [0.0 - 1.0] (float).
-
-BUDGET_SCRUB_RATE             : Speed at which the Crust/Relief budget split
-                                shifts per second when holding Left or Right
-                                arrow keys in Modes 1, 2, 4, and 5.
-                                Metric: Fraction change per second (float).
-
-MOUSE_BUDGET_SENSITIVITY      : Gentle, dampened responsiveness scaling when
-                                scrubbing the Elevation Budget via mouse drag.
-                                Prevents sudden large jumps if frame pacing
-                                drops slightly on lower-spec computers.
-                                Metric: Rate per pixel (float).
-
-
-[WAVE FREQUENCY DEFAULTS]
--------------------------------------------------------------------------------
 DEFAULT_BASE_CYCLES           : Starting wave repetition count across the
                                 screen for Base Detail (controls individual
                                 local hills, ridges, and valleys).
@@ -154,116 +129,14 @@ DEFAULT_CRUST_CYCLES          : Starting wave repetition count for Continental
                                 Metric: Wave cycles across viewport (float).
 
 
-[STARTING ELEVATION PHASE OFFSETS]
--------------------------------------------------------------------------------
-BASE_START                    : Starting elevation of the Base Detail wave at
-                                the left screen edge (0.00 = trough bottom,
-                                0.50 = mid-slope, 1.00 = crest peak).
-                                Metric: Normalized height [0.0 - 1.0] (float).
-
-RELIEF_START                  : Starting elevation for the Relief Multiplier
-                                wave at the screen origin.
-                                Metric: Normalized height [0.0 - 1.0] (float).
-
-CRUST_START                   : Starting elevation for the Continental Crust
-                                wave at the screen origin.
-                                Metric: Normalized height [0.0 - 1.0] (float).
-
-
-[FREQUENCY TUNING RATES & CLAMPS]
--------------------------------------------------------------------------------
-CYCLE_ZOOM_RATE               : Continuous scaling speed when holding Left or
-                                Right Arrow keys in Modes 1 and 2 (Right zooms
-                                in to wider waves; Left zooms out to tighter
-                                waves), anchored at the screen center.
-                                Metric: Zoom rate per second (float).
-
-BASE_MIN_CYCLES               : Lowest and highest wave repetitions allowed
-BASE_MAX_CYCLES                 for the Base Detail layer, preventing flat
-                                signals or rapid visual aliasing moire.
-                                Metric: Wave cycles across viewport (float).
-
-RELIEF_MIN_CYCLES             : Safety clamping limits for Relief Multiplier
-RELIEF_MAX_CYCLES               wave frequencies.
-                                Metric: Wave cycles across viewport (float).
-
-CRUST_MIN_CYCLES              : Safety clamping limits for Continental Crust
-CRUST_MAX_CYCLES                tectonic wave frequencies.
-                                Metric: Wave cycles across viewport (float).
-
-
-[NOISE SCALE TUNING RATES & CLAMPS]
--------------------------------------------------------------------------------
-NOISE_SCALE_ZOOM_RATE         : Speed at which terrain features grow or shrink
-                                when holding Left or Right Arrow keys in
-                                Modes 3, 4, 5, and 6 (anchored at screen
-                                center).
-                                Metric: Scale multiplier per second (float).
-
-MOUSE_ZOOM_SENSITIVITY        : Zoom responsiveness when dragging horizontally
-                                with the Right Mouse Button (RMB) held down.
-                                Metric: Exponential rate per pixel (float).
-
-NOISE_MIN_SCALE               : Smallest allowed noise feature width in pixels.
-                                Prevents shrinking features so small that the
-                                landscape degrades into fuzzy television static.
-                                Metric: Minimum feature width in pixels (float).
-
-NOISE_MAX_SCALE               : Largest allowed noise feature width in pixels.
-                                Prevents stretching features so wide that the
-                                screen looks like a single flat slope.
-                                Metric: Maximum feature width in pixels (float).
-
-
-[EXTENDED NOISE PARAMETER CLAMPS & STEP RATES]
--------------------------------------------------------------------------------
-OCTAVE_MIN                    : Minimum detail passes stacked into a landscape.
-                                At 1 octave, terrain shows only broad, smooth
-                                hills with no extra crags or rough detail.
-                                Metric: Octave layer count (int).
-
-OCTAVE_MAX                    : Maximum detail passes allowed. Capped to stop
-                                unnecessary math calculations from bogging down
-                                lower-power computers.
-                                Metric: Octave layer count (int).
-
-DECAY_MIN                     : Smallest persistence multiplier. Makes smaller
-                                detail passes fade out almost completely,
-                                leaving soft, pillowy landmasses.
-                                Metric: Amplitude multiplier [0.0 - 1.0] (float).
-
-DECAY_MAX                     : Highest persistence multiplier. Keeps fine
-                                detail passes strong, producing jagged, rough,
-                                and craggy mountain peaks.
-                                Metric: Amplitude multiplier [0.0 - 1.0] (float).
-
-DECAY_STEP_RATE               : Speed at which persistence (roughness) shifts
-                                per second when smoothly scrubbing.
-                                Metric: Change per second (float).
-
-LACUNARITY_MIN                : Smallest frequency multiplier between octaves.
-                                Keeps each detail pass close to the size of the
-                                one beneath it.
-                                Metric: Frequency multiplier (float).
-
-LACUNARITY_MAX                : Largest frequency multiplier between octaves.
-                                Rapidly shrinks each higher detail pass into
-                                extremely tight, microscopic surface ripples.
-                                Metric: Frequency multiplier (float).
-
-LACUNARITY_STEP_RATE          : Speed at which lacunarity shifts per second
-                                when smoothly scrubbing.
-                                Metric: Multiplier change per second (float).
-
-
-[INTERACTIVE SCRUBBING THROTTLING]
+[PERFORMANCE, SCRUBBING & NAVIGATION]
 -------------------------------------------------------------------------------
 SCRUB_SUB_SAMPLE_FACTOR       : Lightweight grid divider used while actively
                                 dragging offsets, zooming feature scales, or
                                 scrubbing elevation budgets. Evaluating a
                                 coarser grid cuts workload by over 90% for
                                 fluid 60 FPS previews; in Relief Net view,
-                                coarse-cell culling keeps 1px isolines sharp
+                                coarse-cell culling keeps isolines sharp
                                 before snapping back to full detail.
                                 Metric: Integer grid divider (int).
 
@@ -276,181 +149,28 @@ SCRUB_SETTLE_DELAY            : Brief rest period after releasing a keyboard
 
 CHUNK_REFINE_BUDGET_PER_FRAME : Maximum number of crisp full-detail chunks
                                 rebuilt per frame after tuning settles in Modes
-                                3, 4, and 5. Spreads generation across frames
+                                3 through 7. Spreads generation across frames
                                 so the screen sharpens from the center outward
                                 without hitching.
                                 Metric: Chunks per frame (int).
 
-
-[SLOPE GRADIENT DEFERRAL]
--------------------------------------------------------------------------------
 ENABLE_SLOPE_GRADIENTS        : Governs whether Mode 4 world chunks calculate
                                 terrain slope angles (gx, gy) and their extra
                                 1-pixel border halo during generation. Keeping
                                 this False during flat 2D exploration reclaims
-                                25-30% chunk generation speed; Mode 5 computes
-                                slopes automatically on its own lighting view.
+                                25-30% chunk generation speed; Modes 5, 6, and
+                                7 compute slopes automatically for lighting.
                                 Metric: Calculation toggle (bool).
 
-
-[SOLAR LIGHTING STUDIO RATES & CLAMPS]
--------------------------------------------------------------------------------
-LIGHT_AZIMUTH_RATE            : Speed in degrees per second at which the sun's
-                                compass direction rotates when scrubbing.
-                                Metric: Degrees per second (float).
-
-LIGHT_ALTITUDE_RATE           : Speed in degrees per second at which the sun
-                                rises or sinks above the horizon when scrubbing.
-                                Metric: Degrees per second (float).
-
-LIGHT_CONTRAST_MIN            : Minimum and maximum hillshading contrast
-LIGHT_CONTRAST_MAX              limits, dictating how softly or dramatically
-                                terrain slopes catch sunlight and cast shadows.
-                                Metric: Contrast multiplier (float).
-
-LIGHT_CONTRAST_RATE           : Rate of change when scrubbing hillshade contrast.
-                                Metric: Multiplier change per second (float).
-
-LIGHT_AMBIENT_RATE            : Rate of change when scrubbing the balance between
-                                direct sunlight and soft ambient sky lighting.
-                                Metric: Ratio change per second (float).
-
-LIGHT_TIME_RATE               : Speed at which normalized time-of-day advances
-                                per second when manually scrubbing time.
-                                Metric: Normalized cycle per second (float).
-
-LIGHT_EXPOSURE_MIN            : Clamping limits for flat-ground neutral
-LIGHT_EXPOSURE_MAX              exposure. Keeps midday sunlight balanced so
-                                sunlit slopes have room to brighten above flat
-                                ground without bleaching out into pure white.
-                                Metric: Exposure fraction [0.5 - 1.0] (float).
-
-LIGHT_EXPOSURE_RATE           : Rate of change when scrubbing neutral exposure.
-                                Metric: Exposure change per second (float).
-
-LIGHT_DAY_CYCLE_MIN           : Shortest and longest active day/night orbit
-LIGHT_DAY_CYCLE_MAX             durations permitted when adjusting Day Cycle
-                                in Mode 5 (0.0 locks a static sun; values under
-                                the minimum are skipped so days never spin too
-                                fast).
-                                Metric: Seconds (float).
-
-LIGHT_DAY_CYCLE_STEP          : Step size added or subtracted per tap or click
-                                when adjusting Day Cycle duration in Mode 5.
-                                Metric: Seconds per step (float).
-
-LIGHT_INTENSITY_RATE          : Speed at which Shadow Intensity and Highlight
-                                Intensity (0 to 255) change per second while
-                                scrubbing in Mode 5.
-                                Metric: Intensity units per second (float).
-
-
-[ATMOSPHERE & OCEAN STUDIO RATES & CLAMPS]
--------------------------------------------------------------------------------
-ATMO_CLOUD_SCALE_MIN          : Smallest and largest cloud formation sizes
-ATMO_CLOUD_SCALE_MAX            permitted in Mode 6. Prevents clouds from
-ATMO_CLOUD_SCALE_RATE           shrinking into noisy static or stretching wider
-                                than the screen, and sets scrub speed.
-                                Metric: Pixels / px per second (float).
-
-ATMO_COVERAGE_MIN             : Minimum and maximum sky coverage limits (0.0 =
-ATMO_COVERAGE_MAX               completely clear sky, 1.0 = full overcast),
-ATMO_COVERAGE_RATE              plus how fast coverage shifts while scrubbing.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_SHARPNESS_MIN            : Limits and scrub speed for cloud edge
-ATMO_SHARPNESS_MAX              softness. Lower values create misty, diffuse
-ATMO_SHARPNESS_RATE             fog; higher values carve crisp, distinct
-                                cloud formations with dense cores.
-                                Metric: Multiplier / rate per second (float).
-
-ATMO_OPACITY_MIN              : Minimum and maximum cloud transparency limits
-ATMO_OPACITY_MAX                and scrub rate. Controls how solidly clouds
-ATMO_OPACITY_RATE               hide the terrain beneath them.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_SELF_SHADE_MIN           : Limits and scrub rate for 3D cloud lighting.
-ATMO_SELF_SHADE_MAX             Controls how strongly cloud tops brighten
-ATMO_SELF_SHADE_RATE            toward the sun and thick cores darken.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_WIND_SPEED_MIN           : Minimum and maximum cloud drift velocity limits
-ATMO_WIND_SPEED_MAX             and scrub rate in Mode 6.
-ATMO_WIND_SPEED_RATE            Metric: Pixels per second (float).
-
-ATMO_WIND_ANGLE_RATE          : Speed in degrees per second at which the wind's
-                                compass direction rotates while scrubbing.
-                                Metric: Degrees per second (float).
-
-ATMO_ALTITUDE_MIN             : Virtual cloud deck height limits and scrub
-ATMO_ALTITUDE_MAX               rate. Higher clouds cast shadows farther away
-ATMO_ALTITUDE_RATE              from the cloud body when the sun is angled.
-                                Metric: Pixels / px per second (float).
-
-ATMO_SHADOW_STR_MIN           : Limits and scrub rate for how darkly cloud
-ATMO_SHADOW_STR_MAX             shadows block direct sunlight on the terrain
-ATMO_SHADOW_STR_RATE            below.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_WEIGHT_MIN               : Shared limits and scrub rate for both regional
-ATMO_WEIGHT_MAX                 Moisture bias and mountain Uplift bias,
-ATMO_WEIGHT_RATE                controlling how strongly climate and terrain
-                                altitude encourage clouds to form.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_MAX_SHADOW_OFFSET        : Safety cap limiting how many pixels a cloud
-                                shadow can shift horizontally at very low
-                                sunrise/sunset angles, keeping the shadow
-                                buffer compact and fast.
-                                Metric: Pixels (float).
-
-ATMO_WATER_LEVEL_MIN          : Sea-level elevation limits (0.00 to 0.90) and
-ATMO_WATER_LEVEL_MAX            scrub rate. Terrain below this height renders
-ATMO_WATER_LEVEL_RATE           animated shoreline surf and beach foam.
-                                Metric: Normalized height / rate/sec (float).
-
-ATMO_WAVE_SPEED_MIN           : Animation speed limits and scrub rate for
-ATMO_WAVE_SPEED_MAX             inward-rolling coastal surf crests.
-ATMO_WAVE_SPEED_RATE            Metric: Speed multiplier / rate/sec (float).
-
-ATMO_FOAM_STR_MIN             : Limits and scrub rate for overall shoreline
-ATMO_FOAM_STR_MAX               surf brightness and opacity.
-ATMO_FOAM_STR_RATE              Metric: Fraction / rate per second (float).
-
-ATMO_FOAM_WIDTH_MIN           : Minimum and maximum depth distance below sea
-ATMO_FOAM_WIDTH_MAX             level where waves begin to form, and scrub rate.
-ATMO_FOAM_WIDTH_RATE            Controls how far offshore surf reaches.
-                                Metric: Height fraction / rate/sec (float).
-
-ATMO_SURF_FREQ_MIN            : Spacing density limits and scrub rate for
-ATMO_SURF_FREQ_MAX              coastal wave crests. Lower values produce wide,
-ATMO_SURF_FREQ_RATE             spaced-out rollers; higher values create tight,
-                                closely packed surf bands.
-                                Metric: Frequency units / rate/sec (float).
-
-ATMO_SWASH_WIDTH_MIN          : Limits and scrub rate for the wet-sand swash
-ATMO_SWASH_WIDTH_MAX            band (as a fraction of total surf width).
-ATMO_SWASH_WIDTH_RATE           Controls how far the receding rollback spreads.
-                                Metric: Fraction / rate per second (float).
-
-ATMO_SWASH_STR_MIN            : Limits and scrub rate for the receding swash
-ATMO_SWASH_STR_MAX              and beach rollback foam brightness.
-ATMO_SWASH_STR_RATE             Metric: Fraction / rate per second (float).
-
-ATMO_CLOUD_SURF_MIN           : Limits and scrub rate for storm-to-surf
-ATMO_CLOUD_SURF_MAX             coupling. Controls how much wider and stronger
-ATMO_CLOUD_SURF_RATE            shoreline waves become beneath heavy clouds.
-                                Metric: Fraction / rate per second (float).
-
-
-[CAMERA NAVIGATION SETTINGS]
--------------------------------------------------------------------------------
 TEST_PAN_SPEED                : Camera flight velocity across procedural
-                                terrain in Modes 3, 4, 5, and 6 when holding
-                                WASD. Automatically scaled by delta time (dt)
-                                for consistent flight speed across different
-                                PCs.
+                                terrain in Modes 3 through 7 when holding WASD.
+                                Automatically scaled by delta time (dt) for
+                                consistent flight speed across different PCs.
                                 Metric: Pixels per second (float).
+
+MOUSE_ZOOM_SENSITIVITY        : Zoom responsiveness when dragging horizontally
+                                with the Right Mouse Button (RMB) held down.
+                                Metric: Exponential rate per pixel (float).
 
 
 [ACTIVE PROFILE SELECTORS]
@@ -464,63 +184,17 @@ ACTIVE_WORLD_PROFILE          : Default world build key loaded from
                                 world seed and layer noise presets.
                                 Metric: Profile ID key string (str).
 
-ACTIVE_LIGHTING_PROFILE       : Default solar atmosphere preset loaded from
+ACTIVE_LIGHTING_PROFILE       : Default solar lighting preset loaded from
                                 profiles/lighting.yaml on startup.
                                 Metric: Profile ID key string (str).
 
-ACTIVE_ATMOSPHERE_PROFILE     : Default cloud, wind, and ocean preset loaded
+ACTIVE_ATMOSPHERE_PROFILE     : Default cloud, shadow, and wind preset loaded
                                 from profiles/atmosphere.yaml on startup.
                                 Metric: Profile ID key string (str).
 
-
-[INTERFACE COLORS]
--------------------------------------------------------------------------------
-COLOR_BG                      : Deep background color used to clear the canvas
-                                behind procedural terrain chunks in Modes 3-5.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_PANEL_DIVIDER           : Light grey color used to draw horizontal
-                                dividing rules between 1D oscilloscope panels.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_GRID                    : Soft color used for interior horizontal height
-                                guidelines (0.25, 0.50, 0.75) in 1D panels.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_WAVE                    : Primary dark ink color used to draw active
-                                wave curves in the 1D oscilloscope.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_SILENCED_WAVE           : Muted grey color used to draw flat zero lines
-                                for any layer silenced by a 2-layer formula
-                                (such as the middle Relief layer).
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_SELECTION               : High-contrast electric blue used for active
-                                panel selection frames, focused table cells,
-                                footer badges, and HUD borders.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_HUD_CARD_2D             : Translucent dark slate color drawn behind HUD
-                                information boxes, spreadsheet tables, and
-                                the bottom studio footer.
-                                Metric: RGBA color tuple (int, int, int, int).
-
-COLOR_HUD_TEXT_ACTIVE         : Bright yellow-gold used for active headers,
-                                primary status tags, and focused mode titles.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_HUD_TEXT_NORMAL         : Readable silver-white used for standard body
-                                text across HUD cards and controls.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_HUD_TEXT_MUTED          : Slate grey used for silenced parameters,
-                                inactive layers, and table separator bars.
-                                Metric: RGB color tuple (int, int, int).
-
-COLOR_INPUT_ACTIVE            : Bright cyan glow used to highlight active
-                                table cells, focused panels, and typed seeds.
-                                Metric: RGB color tuple (int, int, int).
+ACTIVE_OCEAN_PROFILE          : Default coastal surf and hydrology preset
+                                loaded from profiles/ocean.yaml on startup.
+                                Metric: Profile ID key string (str).
 
 ===============================================================================
 [!] END OF MANUAL | MAINTAIN ALIGNMENT WITH CONFIG.PY AND PROFILE LEGENDS

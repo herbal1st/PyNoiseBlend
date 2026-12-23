@@ -21,7 +21,7 @@ class NoiseChunkProvider(BaseChunkProvider):
         color_lut: NDArray[np.uint8],
         net_enabled: bool = False,
         net_intervals: float = config.DEFAULT_NET_INTERVALS,
-        net_bandwidth: float = config.DEFAULT_NET_BANDWIDTH,
+        net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
     ) -> None:
@@ -31,7 +31,7 @@ class NoiseChunkProvider(BaseChunkProvider):
             color_lut=color_lut,
             net_enabled=net_enabled,
             net_intervals=net_intervals,
-            net_bandwidth=net_bandwidth,
+            net_line_width=net_line_width,
             tile_stepping_enabled=tile_stepping_enabled,
             tile_size=tile_size,
         )
@@ -71,18 +71,21 @@ class NoiseChunkProvider(BaseChunkProvider):
         t_sz = self.tile_size if self.tile_stepping_enabled else 0
 
         if self.net_enabled and self.tile_stepping_enabled:
-            pad_res = c_sz + 2
+            halo = self._tile_halo_width()
+            pad_res = c_sz + (2 * halo)
             field_padded = self._generator.sample_grid(
-                origin_x=wx - 1.0,
-                origin_y=wy - 1.0,
+                origin_x=wx - float(halo),
+                origin_y=wy - float(halo),
                 width=pad_res,
                 height=pad_res,
                 tile_size=t_sz,
             )
             field = np.ascontiguousarray(
-                field_padded[1 : c_sz + 1, 1 : c_sz + 1]
+                field_padded[halo : c_sz + halo, halo : c_sz + halo]
             )
-            rgb_buffer = self._bake_padded_tile_contour_rgb(field_padded, c_sz)
+            rgb_buffer = self._bake_padded_tile_contour_rgb(
+                field_padded, c_sz, halo=halo
+            )
         else:
             raw_field = self._generator.sample_grid(
                 origin_x=wx,

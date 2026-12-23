@@ -2,7 +2,7 @@
 
 from typing import List, Tuple
 import pygame
-import config
+from studio import theme
 from studio.renderers.base_chunk_renderer import BaseChunkRenderer
 from studio.renderers.parameter_matrix import draw_parameter_matrix
 from studio.state import StudioState
@@ -10,30 +10,29 @@ from utils.noise.noise_generator import NoiseGenerator, NoiseProfile
 from world.chunks.chunk_manager import ChunkManager
 from world.chunks.providers.noise_chunk_provider import NoiseChunkProvider
 
-
 class RendererNoise(BaseChunkRenderer):
     """Coordinates raw noise chunk streaming, previews, and HUD cards."""
 
     def __init__(self, screen: pygame.Surface, state: StudioState) -> None:
         """Initializes provider and chunk manager from active state."""
         pal_name, active_lut = state.active_palette
-        gen = NoiseGenerator(state.active_noise_profile)
-        gen.set_scale(state.active_noise_profile.scale)
+        prof = state.profiles.active_noise
+        gen = NoiseGenerator(prof)
+        gen.set_scale(prof.scale)
         gen.set_offset(state.noise_offset_x, state.noise_offset_y)
 
         self.provider: NoiseChunkProvider = NoiseChunkProvider(
             generator=gen,
-            chunk_profile=state.active_chunk_profile,
+            chunk_profile=state.profiles.active_chunk,
             color_lut=active_lut,
             net_enabled=state.net_enabled,
             net_intervals=state.net_intervals,
-            net_bandwidth=state.net_bandwidth,
+            net_line_width=state.net_line_width,
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
         )
         super().__init__(screen, ChunkManager(self.provider))
 
-        prof = state.active_noise_profile
         self._last_noise_key: str = prof.profile_name
         self._last_noise_scale: float = prof.scale
         self._last_octaves: int = prof.octaves
@@ -61,7 +60,7 @@ class RendererNoise(BaseChunkRenderer):
 
     def _sync_provider_state(self, state: StudioState) -> None:
         """Pushes pending noise, scale, offset, visual, and LUT updates."""
-        prof = state.active_noise_profile
+        prof = state.profiles.active_noise
         pal_name, active_lut = state.active_palette
 
         tile_changed = (
@@ -89,7 +88,7 @@ class RendererNoise(BaseChunkRenderer):
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
-                net_bandwidth=state.net_bandwidth,
+                net_line_width=state.net_line_width,
                 tile_stepping_enabled=state.tile_stepping_enabled,
                 tile_size=state.tile_size,
             )
@@ -146,7 +145,7 @@ class RendererNoise(BaseChunkRenderer):
 
     def _draw_hud(self, state: StudioState, fps: float) -> None:
         """Renders raw noise metadata and interactive parameter table."""
-        prof = state.active_noise_profile
+        prof = state.profiles.active_noise
         pal_name, _ = state.active_palette
 
         step_tag = (
@@ -160,22 +159,22 @@ class RendererNoise(BaseChunkRenderer):
             (
                 f"MODE 3: RAW NOISE INSPECTOR | TILE STEP: {step_tag} | "
                 f"NET: {net_tag}",
-                config.COLOR_HUD_TEXT_ACTIVE,
+                theme.COLOR_HUD_TEXT_ACTIVE,
             ),
             (
                 f"PROFILE: {prof.profile_name} | PALETTE: {pal_name}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"TYPE: {prof.noise_type} | SCALE: {prof.scale:.1f} | "
                 f"OCTAVES: {prof.octaves}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (
                 f"CHUNKS: {len(self.chunk_manager.chunks)} | "
                 f"POS: ({state.cam_x:.1f}, {state.cam_y:.1f}) | "
                 f"FPS: {fps:.1f}",
-                config.COLOR_HUD_TEXT_NORMAL,
+                theme.COLOR_HUD_TEXT_NORMAL,
             ),
         ]
 
@@ -183,7 +182,7 @@ class RendererNoise(BaseChunkRenderer):
             x=10,
             y=10,
             lines=hud_lines,
-            bg_rgba=config.COLOR_HUD_CARD_2D,
+            bg_rgba=theme.COLOR_HUD_CARD_2D,
             pad=8,
         )
 

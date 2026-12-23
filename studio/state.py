@@ -1,31 +1,31 @@
 """Mutable runtime selections and studio tuning state machine."""
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional, Tuple
 import numpy as np
 from numpy.typing import NDArray
 import pygame
 import config
 from core.formulas import FORMULA_CATALOG, PRESETS_2D, FormulaPreset, Preset2D
-from studio.matrix_tuner import ROW_WORLD_SEED
-from utils.noise.noise_generator import NoiseGenerator, NoiseProfile
-from world.atmosphere.atmosphere_profile import (
-    AtmosphereProfile,
-    AtmosphereProfileLoader,
+from studio.profile_registry import ProfileRegistry
+from studio.tuners.matrix_tuner import ROW_WORLD_SEED
+from utils.noise.noise_generator import (
+    NOISE_MAX_SCALE,
+    NOISE_MIN_SCALE,
+    NoiseProfile,
 )
-from world.chunks.chunk_profile import ChunkProfile, ChunkProfileLoader
-from world.chunks.world_profile import WorldProfile, WorldProfileLoader
-from world.lighting.lighting_profile import (
-    LightingProfile,
-    LightingProfileLoader,
-)
-from world.strata.strata_loader import StrataLoader
-from world.strata.strata_profile import StrataProfile
+from world.atmosphere.atmosphere_profile import AtmosphereProfile
+from world.ocean.ocean_profile import OceanProfile
+
+_CRUST_BUDGET_MIN: float = 0.05
+_CRUST_BUDGET_MAX: float = 0.95
 
 
 @dataclass(slots=True)
 class StudioState:
     """Coordinates shared formula, palette, camera, and viewport state."""
+
+    profiles: ProfileRegistry = field(default_factory=ProfileRegistry)
 
     active_mode: int = config.DEFAULT_VIEW_MODE
     composite_index: int = 0
@@ -72,7 +72,7 @@ class StudioState:
     tile_size: int = config.DEFAULT_TILE_SIZE
     net_enabled: bool = config.DEFAULT_NET_ENABLED
     net_intervals: float = config.DEFAULT_NET_INTERVALS
-    net_bandwidth: float = config.DEFAULT_NET_BANDWIDTH
+    net_line_width: float = config.DEFAULT_NET_LINE_WIDTH
     is_inverted: bool = False
     is_warped: bool = False
     compute_gradients: bool = config.ENABLE_SLOPE_GRADIENTS
@@ -108,9 +108,7 @@ class StudioState:
     selected_atmo_row: int = 2
     atmo_clouds_enabled: bool = True
     atmo_shadows_enabled: bool = True
-    atmo_water_enabled: bool = True
     atmo_sub_sample: int = 4
-    atmo_water_sub_sample: int = 2
     atmo_cloud_scale: float = 380.0
     atmo_cloud_octaves: int = 2
     atmo_coverage: float = 0.36
@@ -119,95 +117,45 @@ class StudioState:
     atmo_self_shade: float = 0.72
     atmo_wind_speed: float = 28.0
     atmo_wind_angle_deg: float = 35.0
+    atmo_wind_veer_rate: float = 12.0
+    atmo_wind_change_rate: float = 0.08
     atmo_altitude: float = 85.0
-    atmo_shadow_strength: float = 0.55
+    atmo_shadow_strength: float = 0.75
     atmo_moisture_weight: float = 0.22
     atmo_uplift_weight: float = 0.16
-    atmo_water_level: float = 0.15
-    atmo_wave_speed: float = 2.2
-    atmo_foam_strength: float = 0.70
-    atmo_foam_width: float = 0.032
-    atmo_surf_freq: float = 185.0
-    atmo_swash_width: float = 0.38
-    atmo_swash_strength: float = 0.55
-    atmo_cloud_surf: float = 0.45
     atmo_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
 
-    atmosphere_profiles: Dict[str, AtmosphereProfile] = field(
-        default_factory=AtmosphereProfileLoader.load_profiles
-    )
-    atmosphere_keys: List[str] = field(default_factory=list)
-    active_atmosphere_index: int = 0
+    selected_ocean_row: int = 2
+    ocean_clouds_preview: bool = False
+    ocean_water_enabled: bool = True
+    ocean_sea_shade: bool = False
+    ocean_water_sub_sample: int = 2
+    ocean_water_level: float = 0.15
+    ocean_wave_speed: float = 2.2
+    ocean_foam_strength: float = 0.70
+    ocean_foam_width: float = 0.032
+    ocean_surf_freq: float = 185.0
+    ocean_swash_width: float = 0.38
+    ocean_swash_strength: float = 0.55
+    ocean_cloud_surf: float = 0.45
+    ocean_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
 
-    lighting_profiles: Dict[str, LightingProfile] = field(
-        default_factory=LightingProfileLoader.load_profiles
-    )
-    lighting_keys: List[str] = field(default_factory=list)
-    active_lighting_index: int = 0
-
-    active_palette_index: int = 0
     channel_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
     matrix_hitboxes: Dict[Tuple[int, int], pygame.Rect] = field(
         default_factory=dict
     )
 
-    strata_profiles: Dict[str, StrataProfile] = field(
-        default_factory=StrataLoader.load_profiles
-    )
-    palette_keys: List[str] = field(default_factory=list)
-
-    chunk_profiles: Dict[str, ChunkProfile] = field(
-        default_factory=ChunkProfileLoader.load_profiles
-    )
-    default_noise_profiles: Dict[str, NoiseProfile] = field(
-        default_factory=NoiseGenerator.load_profiles
-    )
-    working_noise_profiles: Dict[str, NoiseProfile] = field(
-        default_factory=dict
-    )
-    noise_keys: List[str] = field(default_factory=list)
-    active_noise_index: int = 0
-
-    world_profiles: Dict[str, WorldProfile] = field(
-        default_factory=WorldProfileLoader.load_profiles
-    )
-    world_keys: List[str] = field(default_factory=list)
-    active_world_index: int = 0
-
     def __post_init__(self) -> None:
-        """Initializes sorted keys, live working profiles, and indices."""
-        self.palette_keys = list(self.strata_profiles.keys())
-        self.noise_keys = list(self.default_noise_profiles.keys())
-        self.world_keys = list(self.world_profiles.keys())
-        self.lighting_keys = list(self.lighting_profiles.keys())
-        self.atmosphere_keys = list(self.atmosphere_profiles.keys())
-
-        self.working_noise_profiles = {
-            k: v.clone() for k, v in self.default_noise_profiles.items()
-        }
-
-        if config.ACTIVE_WORLD_PROFILE in self.world_keys:
-            self.active_world_index = self.world_keys.index(
-                config.ACTIVE_WORLD_PROFILE
-            )
-
-        wp = self.active_world_profile
+        """Applies startup world, lighting, atmosphere, and ocean presets."""
+        wp = self.profiles.active_world
         self.world_seed = wp.world_seed
         self.world_base_profile_key = wp.base_noise_profile
         self.world_macro_profile_key = wp.macro_noise_profile
         self.world_crust_profile_key = wp.crust_noise_profile
 
-        if config.ACTIVE_LIGHTING_PROFILE in self.lighting_keys:
-            self.active_lighting_index = self.lighting_keys.index(
-                config.ACTIVE_LIGHTING_PROFILE
-            )
         self.reset_lighting_tuning()
-
-        if config.ACTIVE_ATMOSPHERE_PROFILE in self.atmosphere_keys:
-            self.active_atmosphere_index = self.atmosphere_keys.index(
-                config.ACTIVE_ATMOSPHERE_PROFILE
-            )
-        self.reset_atmosphere_tuning()
+        self.apply_atmosphere_profile(self.profiles.active_atmosphere)
+        self.apply_ocean_profile(self.profiles.active_ocean)
 
     @property
     def formula(self) -> FormulaPreset:
@@ -220,15 +168,9 @@ class StudioState:
         return PRESETS_2D[self.preset_index_2d]
 
     @property
-    def active_strata(self) -> StrataProfile:
-        """Returns the currently active StrataProfile model."""
-        key = self.palette_keys[self.active_palette_index]
-        return self.strata_profiles[key]
-
-    @property
     def active_palette(self) -> Tuple[str, NDArray[np.uint8]]:
         """Returns active palette name and contiguous (1024, 3) LUT array."""
-        prof = self.active_strata
+        prof = self.profiles.active_strata
         lut = prof.inverted_lut if self.is_inverted else prof.color_lut
         name = (
             f"[INV] {prof.profile_name}"
@@ -238,49 +180,19 @@ class StudioState:
         return name, lut
 
     @property
-    def active_noise_profile(self) -> NoiseProfile:
-        """Returns working NoiseProfile specification for Mode 3."""
-        key = self.noise_keys[self.active_noise_index]
-        return self.working_noise_profiles[key]
-
-    @property
-    def active_world_profile(self) -> WorldProfile:
-        """Returns currently active WorldProfile master recipe."""
-        key = self.world_keys[self.active_world_index]
-        return self.world_profiles[key]
-
-    @property
-    def active_chunk_profile(self) -> ChunkProfile:
-        """Returns active ChunkProfile sizing and margin rules."""
-        return self.chunk_profiles.get(
-            config.ACTIVE_CHUNK_PROFILE,
-            list(self.chunk_profiles.values())[0],
-        )
-
-    @property
-    def active_lighting_profile(self) -> LightingProfile:
-        """Returns currently active LightingProfile preset."""
-        key = self.lighting_keys[self.active_lighting_index]
-        return self.lighting_profiles[key]
-
-    @property
-    def active_atmosphere_profile(self) -> AtmosphereProfile:
-        """Returns currently active AtmosphereProfile preset."""
-        key = self.atmosphere_keys[self.active_atmosphere_index]
-        return self.atmosphere_profiles[key]
-
-    @property
     def active_light_world_label(self) -> str:
-        """Returns display label for the active Mode 5/6 world source."""
+        """Returns display label for the active Mode 5-7 world source."""
         if self.light_world_source_index == 0:
             return "MODE 4 (LIVE)"
-        idx = (self.light_world_source_index - 1) % len(self.world_keys)
-        return self.world_keys[idx]
+        idx = (self.light_world_source_index - 1) % len(
+            self.profiles.world_keys
+        )
+        return self.profiles.world_keys[idx]
 
     def set_crust_budget(self, new_crust: float) -> None:
         """Updates crust and relief budget within safe clamping bounds."""
         clamped = max(
-            config.CRUST_BUDGET_MIN, min(config.CRUST_BUDGET_MAX, new_crust)
+            _CRUST_BUDGET_MIN, min(_CRUST_BUDGET_MAX, new_crust)
         )
         self.crust_budget = round(clamped, 4)
         self.relief_budget = round(1.0 - self.crust_budget, 4)
@@ -299,8 +211,8 @@ class StudioState:
     def get_layer_profile(self, col: int) -> Optional[NoiseProfile]:
         """Returns the mutable working NoiseProfile for a layer column."""
         key = self.get_layer_profile_key(col)
-        if key is not None and key in self.working_noise_profiles:
-            return self.working_noise_profiles[key]
+        if key is not None and key in self.profiles.working_noise:
+            return self.profiles.working_noise[key]
         return None
 
     def start_seed_editing(self, row: int, col: int) -> None:
@@ -316,7 +228,7 @@ class StudioState:
         prof = (
             self.get_layer_profile(norm_col)
             if self.active_mode == 4
-            else self.active_noise_profile
+            else self.profiles.active_noise
         )
         self.seed_input_buffer = str(prof.seed) if prof else "0"
 
@@ -338,7 +250,7 @@ class StudioState:
             prof = (
                 self.get_layer_profile(col)
                 if self.active_mode == 4
-                else self.active_noise_profile
+                else self.profiles.active_noise
             )
             if prof is not None:
                 prof.seed = val
@@ -365,6 +277,10 @@ class StudioState:
         self.scrub_timer = 0.0
         self.needs_rebuild_1d = True
         self.needs_rebuild_2d = True
+        if self.active_mode == 6:
+            self.save_atmosphere_to_working()
+        elif self.active_mode == 7:
+            self.save_ocean_to_working()
 
     def settle_scrubbing(self) -> None:
         """Immediately settles active scrubbing into full-detail rebuild."""
@@ -375,6 +291,10 @@ class StudioState:
         self.needs_rebuild_1d = True
         self.needs_rebuild_2d = True
         self.needs_refine_chunks = True
+        if self.active_mode == 6:
+            self.save_atmosphere_to_working()
+        elif self.active_mode == 7:
+            self.save_ocean_to_working()
 
     def tick_timers(self, dt: float) -> None:
         """Advances settle debounce timer and triggers final refinement."""
@@ -429,17 +349,13 @@ class StudioState:
 
     def cycle_noise_profile(self, direction: int) -> None:
         """Cycles active noise profile in Mode 3."""
-        self.active_noise_index = (
-            self.active_noise_index + direction
-        ) % len(self.noise_keys)
+        self.profiles.cycle_noise(direction)
         self.mark_discrete_change()
 
     def cycle_world_profile(self, direction: int) -> None:
         """Cycles active world noise build and updates layer keys."""
-        self.active_world_index = (
-            self.active_world_index + direction
-        ) % len(self.world_keys)
-        wp = self.active_world_profile
+        self.profiles.cycle_world(direction)
+        wp = self.profiles.active_world
         self.world_seed = wp.world_seed
         self.world_base_profile_key = wp.base_noise_profile
         self.world_macro_profile_key = wp.macro_noise_profile
@@ -448,21 +364,26 @@ class StudioState:
 
     def cycle_lighting_profile(self, direction: int) -> None:
         """Cycles active solar lighting preset forward or backward."""
-        self.active_lighting_index = (
-            self.active_lighting_index + direction
-        ) % len(self.lighting_keys)
+        self.profiles.cycle_lighting(direction)
         self.reset_lighting_tuning()
 
     def cycle_atmosphere_profile(self, direction: int) -> None:
-        """Cycles active atmosphere preset forward or backward."""
-        self.active_atmosphere_index = (
-            self.active_atmosphere_index + direction
-        ) % len(self.atmosphere_keys)
-        self.reset_atmosphere_tuning()
+        """Cycles active atmosphere preset, preserving tuned changes."""
+        self.save_atmosphere_to_working()
+        self.profiles.cycle_atmosphere(direction)
+        self.apply_atmosphere_profile(self.profiles.active_atmosphere)
+        self.mark_discrete_change()
+
+    def cycle_ocean_profile(self, direction: int) -> None:
+        """Cycles active ocean preset, preserving tuned changes."""
+        self.save_ocean_to_working()
+        self.profiles.cycle_ocean(direction)
+        self.apply_ocean_profile(self.profiles.active_ocean)
+        self.mark_discrete_change()
 
     def cycle_light_world_source(self, direction: int) -> None:
-        """Cycles Mode 5/6 world source between Mode 4 and YAML builds."""
-        total = 1 + len(self.world_keys)
+        """Cycles Mode 5-7 world source between Mode 4 and YAML builds."""
+        total = 1 + len(self.profiles.world_keys)
         self.light_world_source_index = (
             self.light_world_source_index + direction
         ) % total
@@ -470,7 +391,7 @@ class StudioState:
 
     def reset_lighting_tuning(self) -> None:
         """Restores Mode 5 solar parameters from active lighting preset."""
-        lp = self.active_lighting_profile
+        lp = self.profiles.active_lighting
         self.light_azimuth_deg = lp.start_azimuth_deg
         self.light_altitude_deg = lp.start_altitude_deg
         self.light_contrast = lp.terrain_steepness
@@ -485,14 +406,42 @@ class StudioState:
         self.light_preset_transforms.clear()
         self.light_time_dirty = True
 
-    def reset_atmosphere_tuning(self) -> None:
-        """Restores Mode 6 atmosphere parameters from active preset."""
-        ap = self.active_atmosphere_profile
+    def reset_atmosphere_tuning(self, reset_all: bool = False) -> None:
+        """Restores active or all atmosphere presets from YAML baseline."""
+        self.profiles.reset_atmosphere_profile(reset_all=reset_all)
+        self.apply_atmosphere_profile(self.profiles.active_atmosphere)
+
+    def reset_ocean_tuning(self, reset_all: bool = False) -> None:
+        """Restores active or all ocean presets from YAML baseline."""
+        self.profiles.reset_ocean_profile(reset_all=reset_all)
+        self.apply_ocean_profile(self.profiles.active_ocean)
+
+    def save_atmosphere_to_working(self) -> None:
+        """Saves active runtime atmosphere state into working profile."""
+        prof = self.profiles.active_atmosphere
+        prof.clouds_enabled = self.atmo_clouds_enabled
+        prof.cloud_shadows_enabled = self.atmo_shadows_enabled
+        prof.cloud_sub_sample = self.atmo_sub_sample
+        prof.cloud_scale = self.atmo_cloud_scale
+        prof.cloud_octaves = self.atmo_cloud_octaves
+        prof.cloud_coverage = self.atmo_coverage
+        prof.cloud_sharpness = self.atmo_sharpness
+        prof.cloud_opacity = self.atmo_opacity
+        prof.cloud_self_shade = self.atmo_self_shade
+        prof.wind_speed = self.atmo_wind_speed
+        prof.wind_angle_deg = self.atmo_wind_angle_deg
+        prof.wind_veer_rate = self.atmo_wind_veer_rate
+        prof.wind_change_rate = self.atmo_wind_change_rate
+        prof.cloud_altitude = self.atmo_altitude
+        prof.cloud_shadow_strength = self.atmo_shadow_strength
+        prof.moisture_weight = self.atmo_moisture_weight
+        prof.uplift_weight = self.atmo_uplift_weight
+
+    def apply_atmosphere_profile(self, ap: AtmosphereProfile) -> None:
+        """Loads runtime atmosphere state from an AtmosphereProfile."""
         self.atmo_clouds_enabled = ap.clouds_enabled
         self.atmo_shadows_enabled = ap.cloud_shadows_enabled
-        self.atmo_water_enabled = ap.water_enabled
         self.atmo_sub_sample = ap.cloud_sub_sample
-        self.atmo_water_sub_sample = ap.water_sub_sample
         self.atmo_cloud_scale = ap.cloud_scale
         self.atmo_cloud_octaves = ap.cloud_octaves
         self.atmo_coverage = ap.cloud_coverage
@@ -501,24 +450,45 @@ class StudioState:
         self.atmo_self_shade = ap.cloud_self_shade
         self.atmo_wind_speed = ap.wind_speed
         self.atmo_wind_angle_deg = ap.wind_angle_deg
+        self.atmo_wind_veer_rate = ap.wind_veer_rate
+        self.atmo_wind_change_rate = ap.wind_change_rate
         self.atmo_altitude = ap.cloud_altitude
         self.atmo_shadow_strength = ap.cloud_shadow_strength
         self.atmo_moisture_weight = ap.moisture_weight
         self.atmo_uplift_weight = ap.uplift_weight
-        self.atmo_water_level = ap.water_level
-        self.atmo_wave_speed = ap.wave_speed
-        self.atmo_foam_strength = ap.shore_foam_strength
-        self.atmo_foam_width = ap.shore_foam_width
-        self.atmo_surf_freq = ap.shore_wave_freq
-        self.atmo_swash_width = ap.shore_swash_width
-        self.atmo_swash_strength = ap.shore_swash_strength
-        self.atmo_cloud_surf = ap.cloud_surf_boost
+
+    def save_ocean_to_working(self) -> None:
+        """Saves active runtime ocean state into working profile."""
+        prof = self.profiles.active_ocean
+        prof.water_enabled = self.ocean_water_enabled
+        prof.water_sub_sample = self.ocean_water_sub_sample
+        prof.water_level = self.ocean_water_level
+        prof.wave_speed = self.ocean_wave_speed
+        prof.shore_foam_strength = self.ocean_foam_strength
+        prof.shore_foam_width = self.ocean_foam_width
+        prof.shore_wave_freq = self.ocean_surf_freq
+        prof.shore_swash_width = self.ocean_swash_width
+        prof.shore_swash_strength = self.ocean_swash_strength
+        prof.cloud_surf_boost = self.ocean_cloud_surf
+
+    def apply_ocean_profile(self, op: OceanProfile) -> None:
+        """Loads runtime ocean state from an OceanProfile."""
+        self.ocean_water_enabled = op.water_enabled
+        self.ocean_water_sub_sample = op.water_sub_sample
+        self.ocean_water_level = op.water_level
+        self.ocean_wave_speed = op.wave_speed
+        self.ocean_foam_strength = op.shore_foam_strength
+        self.ocean_foam_width = op.shore_foam_width
+        self.ocean_surf_freq = op.shore_wave_freq
+        self.ocean_swash_width = op.shore_swash_width
+        self.ocean_swash_strength = op.shore_swash_strength
+        self.ocean_cloud_surf = op.cloud_surf_boost
 
     def get_light_preset_transform(
         self,
         preset_key: str,
     ) -> Tuple[float, float, float]:
-        """Returns (zoom_ratio, offset_x, offset_y) for a Mode 5/6 preset."""
+        """Returns (zoom_ratio, offset_x, offset_y) for a Mode 5-7 preset."""
         return self.light_preset_transforms.get(preset_key, (1.0, 0.0, 0.0))
 
     def scale_light_preset(
@@ -526,8 +496,8 @@ class StudioState:
         preset_key: str,
         factor: float,
     ) -> None:
-        """Scales a Mode 5/6 world preset proportionally around camera."""
-        wp = self.world_profiles.get(preset_key)
+        """Scales a Mode 5-7 world preset proportionally around camera."""
+        wp = self.profiles.world.get(preset_key)
         if wp is None:
             return
 
@@ -542,15 +512,15 @@ class StudioState:
         )
         eff_scales = []
         for key in keys:
-            prof = self.default_noise_profiles.get(key)
+            prof = self.profiles.default_noise.get(key)
             if prof is not None and prof.scale > 0.0:
                 eff_scales.append(prof.scale * old_ratio)
 
         if not eff_scales:
             return
 
-        min_f = max(config.NOISE_MIN_SCALE / s for s in eff_scales)
-        max_f = min(config.NOISE_MAX_SCALE / s for s in eff_scales)
+        min_f = max(NOISE_MIN_SCALE / s for s in eff_scales)
+        max_f = min(NOISE_MAX_SCALE / s for s in eff_scales)
         clamped_factor = (
             max(min_f, min(max_f, factor)) if min_f <= max_f else factor
         )
@@ -568,9 +538,7 @@ class StudioState:
 
     def cycle_palette(self, direction: int) -> None:
         """Cycles active color palette forward or backward."""
-        self.active_palette_index = (
-            self.active_palette_index + direction
-        ) % len(self.palette_keys)
+        self.profiles.cycle_palette(direction)
         self.mark_discrete_change()
 
     def toggle_inversion(self) -> None:
@@ -619,6 +587,7 @@ class StudioState:
         self.matrix_hitboxes.clear()
         self.light_hitboxes.clear()
         self.atmo_hitboxes.clear()
+        self.ocean_hitboxes.clear()
         self.cancel_seed_editing()
 
         if mode in (3, 4):
@@ -628,6 +597,11 @@ class StudioState:
             self.selected_light_row = 2
         elif mode == 6:
             self.selected_atmo_row = 2
+        elif mode == 7:
+            self.selected_ocean_row = 2
+
+        if mode in (5, 6, 7):
+            self.light_time_dirty = True
 
         if mode == 1 and self.preset_2d.composite_index < 0:
             self.composite_index = 0

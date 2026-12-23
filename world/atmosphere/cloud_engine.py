@@ -7,10 +7,11 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 
-import config
 from utils.noise.value import ValueNoise
 from utils.resampler import bilinear_resample_2d
 from world.atmosphere.atmosphere_profile import AtmosphereProfile
+
+_MAX_SHADOW_OFFSET: float = 180.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,15 +56,28 @@ class CloudEngine:
         dt: float,
         wind_speed: float,
         wind_angle_deg: float,
+        wind_change_rate: Optional[float] = None,
     ) -> None:
-        """Integrates smooth meandering wind and turbulence offsets."""
+        """Integrates multi-harmonic continuous wind veering and drift."""
         if dt <= 0.0:
             return
         self._elapsed += dt
-        wander = (
-            math.sin(self._elapsed * self.profile.wind_wander_rate) * 18.0
+        eff_chng = (
+            wind_change_rate
+            if wind_change_rate is not None
+            else self.profile.wind_change_rate
         )
-        eff_rad = math.radians(wind_angle_deg + wander)
+
+        if eff_chng > 0.001:
+            t = self._elapsed * (eff_chng / 0.08)
+            h1 = math.sin(t * 0.070)
+            h2 = math.sin(t * 0.113)
+            h3 = math.cos(t * 0.027)
+            wander = (h1 * 24.0) + (h2 * 14.0) + (h3 * 32.0)
+        else:
+            wander = 0.0
+
+        eff_rad = math.radians((wind_angle_deg + wander) % 360.0)
         self._wind_offset_x += math.cos(eff_rad) * wind_speed * dt
         self._wind_offset_y += math.sin(eff_rad) * wind_speed * dt
         self._turb_offset += self.profile.turbulence_speed * dt
@@ -91,14 +105,33 @@ class CloudEngine:
         self_shade: Optional[float] = None,
         moisture_weight: Optional[float] = None,
         uplift_weight: Optional[float] = None,
+        need_raw_noise: bool = False,
     ) -> CloudFrame:
         """Evaluates padded clouds, slices shadows, and bakes RGBA."""
-        if (
-            grid_w < 2
-            or grid_h < 2
-            or (not clouds_enabled and not shadows_enabled)
-        ):
+        if grid_w < 2 or grid_h < 2:
             return CloudFrame(surface=None, shadow_mask=None, raw_noise=None)
+
+        if not clouds_enabled and not shadows_enabled:
+            if not need_raw_noise:
+                return CloudFrame(
+                    surface=None, shadow_mask=None, raw_noise=None
+                )
+            eff_scale = (
+                cloud_scale
+                if cloud_scale is not None
+                else self.profile.cloud_scale
+            )
+            eff_oct = (
+                cloud_octaves
+                if cloud_octaves is not None
+                else self.profile.cloud_octaves
+            )
+            raw_only = self._sample_padded_cloud_noise(
+                origin_x, origin_y, grid_w, grid_h, step, eff_scale, eff_oct
+            )
+            return CloudFrame(
+                surface=None, shadow_mask=None, raw_noise=raw_only
+            )
 
         self._ensure_buffers(grid_h, grid_w)
         assert self._shadow_buf is not None
@@ -236,9 +269,7 @@ class CloudEngine:
         az_rad = math.radians(azimuth_deg)
         alt_rad = math.radians(max(5.0, min(89.5, altitude_deg)))
         cot_alt = math.cos(alt_rad) / max(0.08, math.sin(alt_rad))
-        shift_px = min(
-            config.ATMO_MAX_SHADOW_OFFSET, cloud_altitude * cot_alt
-        )
+        shift_px = min(_MAX_SHADOW_OFFSET, cloud_altitude * cot_alt)
 
         dx_px = -math.cos(az_rad) * shift_px
         dy_px = -math.sin(az_rad) * shift_px

@@ -1,0 +1,54 @@
+profiles:
+
+  CALM_COAST:
+    water_enabled: true
+    water_sub_sample: 2
+    water_level: 0.15
+    wave_speed: 2.2
+    shore_foam_width: 0.032
+    shore_foam_strength: 0.70
+    shore_wave_freq: 185.0
+    shore_swash_width: 0.38
+    shore_swash_strength: 0.55
+    cloud_surf_boost: 0.45
+
+  STORM_SURGE:
+    water_enabled: true
+    water_sub_sample: 2
+    water_level: 0.15
+    wave_speed: 4.0
+    shore_foam_width: 0.045
+    shore_foam_strength: 0.95
+    shore_wave_freq: 220.0
+    shore_swash_width: 0.45
+    shore_swash_strength: 0.70
+    cloud_surf_boost: 0.65
+
+  TIDAL_SHALLOWS:
+    water_enabled: true
+    water_sub_sample: 2
+    water_level: 0.15
+    wave_speed: 1.5
+    shore_foam_width: 0.028
+    shore_foam_strength: 0.55
+    shore_wave_freq: 150.0
+    shore_swash_width: 0.32
+    shore_swash_strength: 0.45
+    cloud_surf_boost: 0.30
+
+
+# ============================================================================
+# OCEAN PROFILE CONFIGURATION LEGEND
+# ============================================================================
+#
+# water_enabled:         Enables animated shoreline surf overlays.
+# water_sub_sample:      Screen resolution divider for water [1, 2, 4, 8].
+# water_level:           Elevation threshold for ocean/shoreline [0.0 - 0.90].
+# wave_speed:            Animation speed multiplier for coastal surf.
+# shore_foam_width:      Depth band below water_level for breaking surf.
+# shore_foam_strength:   Opacity/brightness of shoreline surf rings [0-1].
+# shore_wave_freq:       Spatial frequency/spacing of coastal wave rings.
+# shore_swash_width:     Rollback/swash span as fraction of shore_foam_width.
+# shore_swash_strength:  Opacity/brightness of synchronized shoreline swash.
+# cloud_surf_boost:      Cloud-to-surf depth and strength boost [0.0 - 1.0].
+# ============================================================================

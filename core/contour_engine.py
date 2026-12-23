@@ -55,11 +55,11 @@ def bake_contour_net(
     heightfield: NDArray[np.float32],
     lut: NDArray[np.uint8],
     intervals: float,
-    bandwidth: float,
+    line_width: float,
     tile_stepping: bool,
     bg_color: Tuple[int, int, int],
 ) -> NDArray[np.uint8]:
-    """Synthesizes contour isolines via crossing or tolerance bands."""
+    """Synthesizes contour isolines via crossing or gradient tolerance."""
     h_dim, w_dim = heightfield.shape
     bg_rgb = np.array(bg_color, dtype=np.uint8)
     buffer = np.full((h_dim, w_dim, 3), bg_rgb, dtype=np.uint8)
@@ -67,9 +67,11 @@ def bake_contour_net(
     if tile_stepping:
         count = max(1, int(round(intervals))) + 1
         levels = np.linspace(0.0, 1.0, count, dtype=np.float32)
-        _bake_tile_contours(heightfield, lut, levels, bandwidth, buffer)
+        _bake_tile_contours(
+            heightfield, lut, levels, line_width, buffer
+        )
     else:
-        _bake_band_contours(heightfield, lut, intervals, bandwidth, buffer)
+        _bake_band_contours(heightfield, lut, intervals, line_width, buffer)
 
     return buffer
 
@@ -138,8 +140,9 @@ def draw_tile_contour_edges_to_surface(
     intervals: float,
     tile_size: int,
     bg_color: Tuple[int, int, int],
+    line_width: float = 1.0,
 ) -> None:
-    """Stamps 1px tile-boundary isoline contours onto target surface."""
+    """Stamps tile-boundary isoline contours onto target surface."""
     surface.fill(bg_color)
     edges = bake_tile_contour_edges(
         heightfield=heightfield,
@@ -158,25 +161,33 @@ def draw_tile_contour_edges_to_surface(
     h_cols_xy = np.transpose(h_cols_x, (1, 0, 2))
     h_mask_xy = np.transpose(h_mask_x, (1, 0))
 
+    w_px = max(1, min(tile_size, int(round(line_width))))
+    half_neg = w_px // 2
+
     surf_view = pygame.surfarray.pixels3d(surface)
     try:
-        v_slots = surf_view[tile_size::tile_size].shape[0]
-        v_count = min(v_cols_xy.shape[0], v_slots)
-        if v_count > 0:
-            v_stop = tile_size * (v_count + 1)
-            v_target = surf_view[tile_size:v_stop:tile_size]
-            v_src = v_cols_xy[:v_count]
-            v_where = v_mask_xy[:v_count, :, None]
-            np.copyto(v_target, v_src, where=v_where)
+        for d in range(-half_neg, -half_neg + w_px):
+            start_x = tile_size + d
+            if start_x >= 0:
+                v_slots = surf_view[start_x::tile_size].shape[0]
+                v_count = min(v_cols_xy.shape[0], v_slots)
+                if v_count > 0:
+                    v_stop = start_x + (tile_size * v_count)
+                    v_target = surf_view[start_x:v_stop:tile_size]
+                    v_src = v_cols_xy[:v_count]
+                    v_where = v_mask_xy[:v_count, :, None]
+                    np.copyto(v_target, v_src, where=v_where)
 
-        h_slots = surf_view[:, tile_size::tile_size].shape[1]
-        h_count = min(h_cols_xy.shape[1], h_slots)
-        if h_count > 0:
-            h_stop = tile_size * (h_count + 1)
-            h_target = surf_view[:, tile_size:h_stop:tile_size]
-            h_src = h_cols_xy[:, :h_count]
-            h_where = h_mask_xy[:, :h_count, None]
-            np.copyto(h_target, h_src, where=h_where)
+            start_y = tile_size + d
+            if start_y >= 0:
+                h_slots = surf_view[:, start_y::tile_size].shape[1]
+                h_count = min(h_cols_xy.shape[1], h_slots)
+                if h_count > 0:
+                    h_stop = start_y + (tile_size * h_count)
+                    h_target = surf_view[:, start_y:h_stop:tile_size]
+                    h_src = h_cols_xy[:, :h_count]
+                    h_where = h_mask_xy[:, :h_count, None]
+                    np.copyto(h_target, h_src, where=h_where)
     finally:
         del surf_view
 
@@ -186,23 +197,24 @@ def draw_contour_net_to_surface(
     heightfield_wh: NDArray[np.float32],
     lut: NDArray[np.uint8],
     intervals: float,
-    bandwidth: float,
+    line_width: float,
     bg_color: Tuple[int, int, int],
     scratch: ContourScratch,
 ) -> None:
-    """Draws crisp isolines directly onto a (W, H) surface in-place."""
+    """Draws pixel-constant isolines directly onto surface in-place."""
     surface.fill(bg_color)
+    step_f = float(max(1, int(round(intervals))))
 
-    step_count = max(1, int(round(intervals)))
-    step_f = float(step_count)
-    limit = bandwidth * step_f
+    gy, gx = np.gradient(heightfield_wh)
+    slope_mag = np.hypot(gx, gy)
+    tolerance = (line_width * 0.5) * slope_mag * step_f
 
     np.multiply(heightfield_wh, step_f, out=scratch.work_a)
     np.rint(scratch.work_a, out=scratch.work_b)
     np.subtract(scratch.work_a, scratch.work_b, out=scratch.work_a)
     np.abs(scratch.work_a, out=scratch.work_a)
-    np.less_equal(scratch.work_a, limit, out=scratch.mask)
 
+    scratch.mask = (scratch.work_a <= tolerance) & (slope_mag >= 1e-4)
     if not np.any(scratch.mask):
         return
 
@@ -223,18 +235,17 @@ def draw_culled_contour_net_to_surface(
     coarse_wh: NDArray[np.float32],
     lut: NDArray[np.uint8],
     intervals: float,
-    bandwidth: float,
+    line_width: float,
     bg_color: Tuple[int, int, int],
 ) -> None:
-    """Draws 1px isolines from a coarse (W, H) grid via cell culling."""
+    """Draws uniform pixel isolines from coarse grid via cell culling."""
     surface.fill(bg_color)
     src_w, src_h = coarse_wh.shape
     if src_w < 2 or src_h < 2:
         return
 
     step_f = float(max(1, int(round(intervals))))
-    limit = bandwidth * step_f
-    cx_idx, cy_idx = _find_active_cells(coarse_wh, step_f, limit)
+    cx_idx, cy_idx = _find_active_cells(coarse_wh, step_f)
     if cx_idx.size == 0:
         return
 
@@ -253,8 +264,14 @@ def draw_culled_contour_net_to_surface(
     bot = f01 + ((f11 - f01) * wx)
     vals = top + ((bot - top) * wy)
 
+    gy_v, gx_v = np.gradient(vals, axis=(1, 2))
+    slope_v = np.hypot(gx_v, gy_v)
+    tolerance_v = (line_width * 0.5) * slope_v * step_f
+
     scaled = vals * step_f
-    mask = np.abs(scaled - np.rint(scaled)) <= limit
+    diff = np.abs(scaled - np.rint(scaled))
+    mask = (diff <= tolerance_v) & (slope_v >= 1e-4)
+
     hit_k, hit_bx, hit_by = np.nonzero(mask)
     if hit_k.size == 0:
         return
@@ -276,9 +293,8 @@ def draw_culled_contour_net_to_surface(
 def _find_active_cells(
     coarse_wh: NDArray[np.float32],
     step_f: float,
-    limit: float,
 ) -> Tuple[NDArray[np.intp], NDArray[np.intp]]:
-    """Identifies coarse cells whose value bounds cross a contour band."""
+    """Identifies coarse cells whose bounds cross an integer contour line."""
     f00 = coarse_wh[:-1, :-1]
     f10 = coarse_wh[1:, :-1]
     f01 = coarse_wh[:-1, 1:]
@@ -289,7 +305,7 @@ def _find_active_cells(
 
     u_min = c_min * step_f
     u_max = c_max * step_f
-    active = np.ceil(u_min - limit) <= np.floor(u_max + limit)
+    active = np.ceil(u_min) <= np.floor(u_max)
     return np.nonzero(active)
 
 
@@ -353,14 +369,35 @@ def _build_axis_cells(
     return cell_pos, cell_w
 
 
+def _dilate_mask(
+    mask: NDArray[np.bool_],
+    radius: int,
+) -> NDArray[np.bool_]:
+    """Expands boolean mask by radius pixels along cardinal axes."""
+    if radius <= 0:
+        return mask
+
+    h_dil = mask.copy()
+    for offset in range(1, radius + 1):
+        h_dil[:, offset:] |= mask[:, :-offset]
+        h_dil[:, :-offset] |= mask[:, offset:]
+
+    full_dil = h_dil.copy()
+    for offset in range(1, radius + 1):
+        full_dil[offset:, :] |= h_dil[:-offset, :]
+        full_dil[:-offset, :] |= h_dil[offset:, :]
+
+    return full_dil
+
+
 def _bake_tile_contours(
     heightfield: NDArray[np.float32],
     lut: NDArray[np.uint8],
     levels: NDArray[np.float32],
-    bandwidth: float,
+    line_width: float,
     buffer: NDArray[np.uint8],
 ) -> None:
-    """Marks cardinal neighbor cell crossings for full-res tile blocks."""
+    """Marks cardinal neighbor cell crossings widened by line_width."""
     h_left = np.roll(heightfield, 1, axis=1)
     h_right = np.roll(heightfield, -1, axis=1)
     h_up = np.roll(heightfield, 1, axis=0)
@@ -369,16 +406,22 @@ def _bake_tile_contours(
     h_min = np.minimum.reduce([heightfield, h_left, h_right, h_up, h_down])
     h_max = np.maximum.reduce([heightfield, h_left, h_right, h_up, h_down])
 
+    w_px = max(1, int(round(line_width)))
+    extra_rad = max(0, (w_px - 1) // 2)
+
     for lvl in levels:
         lvl_idx = int(np.clip(lvl * 1023.0, 0, 1023))
         lvl_color = lut[lvl_idx]
 
         if lvl <= 0.001:
-            mask = (heightfield <= bandwidth) | (h_min <= 0.001)
+            mask = (heightfield <= 0.005) | (h_min <= 0.001)
         elif lvl >= 0.999:
-            mask = (heightfield >= 1.0 - bandwidth) | (h_max >= 0.999)
+            mask = (heightfield >= 0.995) | (h_max >= 0.999)
         else:
             mask = (h_min <= lvl) & (lvl <= h_max)
+
+        if extra_rad > 0:
+            mask = _dilate_mask(mask, extra_rad)
 
         buffer[mask] = lvl_color
 
@@ -387,17 +430,21 @@ def _bake_band_contours(
     heightfield: NDArray[np.float32],
     lut: NDArray[np.uint8],
     intervals: float,
-    bandwidth: float,
+    line_width: float,
     buffer: NDArray[np.uint8],
 ) -> None:
-    """Marks continuous isolines via single-pass elevation distance."""
-    step_count = max(1, int(round(intervals)))
-    step_f = float(step_count)
+    """Marks continuous isolines via slope-normalized pixel width."""
+    step_f = float(max(1, int(round(intervals))))
     scaled = heightfield * step_f
     nearest = np.rint(scaled)
-    limit = bandwidth * step_f
-    contour_mask = np.abs(scaled - nearest) <= limit
 
+    gy, gx = np.gradient(heightfield)
+    slope_mag = np.hypot(gx, gy)
+    tolerance = (line_width * 0.5) * slope_mag * step_f
+
+    contour_mask = (np.abs(scaled - nearest) <= tolerance) & (
+        slope_mag >= 1e-4
+    )
     if not np.any(contour_mask):
         return
 

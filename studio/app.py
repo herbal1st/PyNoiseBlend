@@ -19,6 +19,7 @@ from studio.renderers.renderer_2d_synth import Renderer2DSynth
 from studio.renderers.renderer_atmosphere import RendererAtmosphere
 from studio.renderers.renderer_lighting import RendererLighting
 from studio.renderers.renderer_noise import RendererNoise
+from studio.renderers.renderer_ocean import RendererOcean
 from studio.renderers.renderer_world import RendererWorld
 from studio.state import StudioState
 from utils.error_handler import install_crash_handler
@@ -27,7 +28,7 @@ install_crash_handler()
 
 
 class TerrainStudioApp:
-    """Coordinates window lifecycle, 6 viewports, and dirty re-bakes."""
+    """Coordinates window lifecycle, 7 viewports, and dirty re-bakes."""
 
     def __init__(self) -> None:
         """Initializes Pygame, state, coordinate meshes, and renderers."""
@@ -74,6 +75,11 @@ class TerrainStudioApp:
         self.renderer_atmosphere: RendererAtmosphere = RendererAtmosphere(
             self.screen, self.state
         )
+        self.renderer_ocean: RendererOcean = RendererOcean(
+            self.screen,
+            self.state,
+            self.renderer_atmosphere.cloud_engine,
+        )
 
     def run(self) -> None:
         """Executes main event polling, wave math, and frame drawing."""
@@ -82,6 +88,7 @@ class TerrainStudioApp:
             while running:
                 raw_dt = self.clock.tick(config.FPS) / 1000.0
                 dt = min(0.05, max(0.001, raw_dt))
+                dt_anim = min(0.10, max(0.001, raw_dt))
 
                 running = self.input_handler.handle_input(self.state, dt)
                 if not running:
@@ -89,9 +96,11 @@ class TerrainStudioApp:
 
                 self.state.tick_timers(dt)
                 if self.state.active_mode == 5:
-                    self.renderer_lighting.update(self.state, dt)
+                    self.renderer_lighting.update(self.state, dt_anim)
                 elif self.state.active_mode == 6:
-                    self.renderer_atmosphere.update(self.state, dt)
+                    self.renderer_atmosphere.update(self.state, dt_anim)
+                elif self.state.active_mode == 7:
+                    self.renderer_ocean.update(self.state, dt_anim)
                 self._render_active_mode()
                 pygame.display.flip()
         finally:
@@ -162,6 +171,9 @@ class TerrainStudioApp:
 
         elif self.state.active_mode == 6:
             self.renderer_atmosphere.render(self.state, fps)
+
+        elif self.state.active_mode == 7:
+            self.renderer_ocean.render(self.state, fps)
 
     def _select_mesh_2d(self) -> CoordinateMesh2D:
         """Selects active 2D coordinate mesh based on stepping and scrub."""

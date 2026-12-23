@@ -7,6 +7,10 @@ from numpy.typing import NDArray
 import config
 from core.formulas import FormulaPreset, Preset2D
 
+BASE_START: float = 1.00
+RELIEF_START: float = 1.00
+CRUST_START: float = 1.00
+
 
 @dataclass(frozen=True, slots=True)
 class WaveFrame1D:
@@ -116,13 +120,13 @@ def build_wave_frame_1d(
         )
 
     base = _evaluate_sine_grid(
-        coords - base_offset_x, base_cycles, config.BASE_START
+        coords - base_offset_x, base_cycles, BASE_START
     )
     relief = _evaluate_sine_grid(
-        coords - relief_offset_x, relief_cycles, config.RELIEF_START
+        coords - relief_offset_x, relief_cycles, RELIEF_START
     )
     crust = _evaluate_sine_grid(
-        coords - crust_offset_x, crust_cycles, config.CRUST_START
+        coords - crust_offset_x, crust_cycles, CRUST_START
     )
 
     raw_composite = formula.func(
@@ -163,55 +167,43 @@ def build_wave_frame_2d(
 
     if preset.composite_index < 0:
         if preset.uses_base:
-            base_2d = _evaluate_sine_grid(
-                x_grid, base_cycles, config.BASE_START
-            )
+            base_2d = _evaluate_sine_grid(x_grid, base_cycles, BASE_START)
         if preset.uses_relief:
             y_grid = (mesh.y_norm - 0.5) - relief_offset_y
             relief_2d = _evaluate_sine_grid(
-                y_grid, relief_cycles, config.RELIEF_START
+                y_grid, relief_cycles, RELIEF_START
             )
         if preset.uses_crust:
             c_rad = _compute_radial_grid(mesh, crust_offset_x, crust_offset_y)
-            crust_2d = _evaluate_sine_grid(
-                c_rad, crust_cycles, config.CRUST_START
-            )
+            crust_2d = _evaluate_sine_grid(c_rad, crust_cycles, CRUST_START)
     elif not preset.uses_relief:
         if is_warped:
             y_crust = (mesh.y_norm - 0.5) - crust_offset_y
             crust_2d = _evaluate_sine_grid(
-                y_crust, crust_cycles, config.CRUST_START
+                y_crust, crust_cycles, CRUST_START
             )
             warp = config.WARP_FACTOR * (crust_2d - 0.5)
             base_2d = _evaluate_sine_grid(
-                x_grid + warp, base_cycles, config.BASE_START
+                x_grid + warp, base_cycles, BASE_START
             )
         else:
-            base_2d = _evaluate_sine_grid(
-                x_grid, base_cycles, config.BASE_START
-            )
+            base_2d = _evaluate_sine_grid(x_grid, base_cycles, BASE_START)
             c_rad = _compute_radial_grid(mesh, crust_offset_x, crust_offset_y)
-            crust_2d = _evaluate_sine_grid(
-                c_rad, crust_cycles, config.CRUST_START
-            )
+            crust_2d = _evaluate_sine_grid(c_rad, crust_cycles, CRUST_START)
     else:
         c_rad = _compute_radial_grid(mesh, crust_offset_x, crust_offset_y)
-        crust_2d = _evaluate_sine_grid(
-            c_rad, crust_cycles, config.CRUST_START
-        )
+        crust_2d = _evaluate_sine_grid(c_rad, crust_cycles, CRUST_START)
         y_grid = (mesh.y_norm - 0.5) - relief_offset_y
         relief_2d = _evaluate_sine_grid(
-            y_grid, relief_cycles, config.RELIEF_START
+            y_grid, relief_cycles, RELIEF_START
         )
         if is_warped:
             warp = config.WARP_FACTOR * (relief_2d - 0.5)
             base_2d = _evaluate_sine_grid(
-                x_grid + warp, base_cycles, config.BASE_START
+                x_grid + warp, base_cycles, BASE_START
             )
         else:
-            base_2d = _evaluate_sine_grid(
-                x_grid, base_cycles, config.BASE_START
-            )
+            base_2d = _evaluate_sine_grid(x_grid, base_cycles, BASE_START)
 
     raw_composite = preset.func(
         base_2d, relief_2d, crust_2d, crust_budget, relief_budget

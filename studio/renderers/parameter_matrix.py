@@ -3,8 +3,9 @@
 import time
 from typing import Dict, Optional, Tuple
 import pygame
-import config
-from studio.matrix_tuner import (
+from studio import theme
+from studio.state import StudioState
+from studio.tuners.matrix_tuner import (
     MATRIX_ROW_COUNT,
     ROW_BUDGET,
     ROW_LACUNARITY,
@@ -16,7 +17,6 @@ from studio.matrix_tuner import (
     ROW_SUBSAMPLE,
     ROW_WORLD_SEED,
 )
-from studio.state import StudioState
 from utils.noise.noise_generator import NoiseProfile
 
 _BASE_ROWS: Tuple[Tuple[int, str], ...] = (
@@ -53,12 +53,12 @@ def draw_parameter_matrix(
     total_rows = MATRIX_ROW_COUNT if is_mode_world else 7
     box_h = pad + ((total_rows + 1) * line_h) + pad
 
-    bg_surf = _get_matrix_bg_surface(box_w, box_h, config.COLOR_HUD_CARD_2D)
+    bg_surf = _get_matrix_bg_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
     screen.blit(bg_surf, (x, y))
 
     pygame.draw.rect(
         screen,
-        config.COLOR_SELECTION,
+        theme.COLOR_SELECTION,
         (x, y, box_w, box_h),
         2,
     )
@@ -77,7 +77,7 @@ def draw_parameter_matrix(
 
     for row_idx, (row_id, row_lbl) in enumerate(rows):
         ry = y + pad + ((row_idx + 1) * line_h)
-        lbl_surf = font.render(row_lbl, True, config.COLOR_HUD_TEXT_NORMAL)
+        lbl_surf = font.render(row_lbl, True, theme.COLOR_HUD_TEXT_NORMAL)
         screen.blit(lbl_surf, (x + pad, ry))
 
         if row_id == ROW_BUDGET and is_mode_world:
@@ -144,7 +144,7 @@ def _draw_header_row(
 ) -> None:
     """Draws layer column headers and registers channel tab hitboxes."""
     hdr_y = y + pad
-    lbl_surf = font.render("LAYERS  :", True, config.COLOR_HUD_TEXT_ACTIVE)
+    lbl_surf = font.render("LAYERS  :", True, theme.COLOR_HUD_TEXT_ACTIVE)
     screen.blit(lbl_surf, (x + pad, hdr_y))
 
     col_headers = (
@@ -160,12 +160,12 @@ def _draw_header_row(
         )
 
         hdr_col = (
-            config.COLOR_HUD_TEXT_MUTED
+            theme.COLOR_HUD_TEXT_MUTED
             if is_silenced
             else (
-                config.COLOR_HUD_TEXT_ACTIVE
+                theme.COLOR_HUD_TEXT_ACTIVE
                 if is_col_focus
-                else config.COLOR_HUD_TEXT_NORMAL
+                else theme.COLOR_HUD_TEXT_NORMAL
             )
         )
         t_surf = font.render(f"[ {hdr_text} ]", True, hdr_col)
@@ -199,25 +199,25 @@ def _draw_matrix_cell(
     prof: Optional[NoiseProfile] = (
         state.get_layer_profile(col)
         if is_mode_world
-        else state.active_noise_profile
+        else state.profiles.active_noise
     )
     val_text = _format_cell_value(state, prof, row, col, is_silenced)
 
     if is_focused and not is_silenced:
         pygame.draw.rect(
             screen,
-            config.COLOR_SELECTION,
+            theme.COLOR_SELECTION,
             cell_rect,
             2,
         )
 
     text_col = (
-        config.COLOR_HUD_TEXT_MUTED
+        theme.COLOR_HUD_TEXT_MUTED
         if is_silenced
         else (
-            config.COLOR_INPUT_ACTIVE
+            theme.COLOR_INPUT_ACTIVE
             if is_focused
-            else config.COLOR_HUD_TEXT_NORMAL
+            else theme.COLOR_HUD_TEXT_NORMAL
         )
     )
     t_surf = font.render(val_text, True, text_col)
@@ -245,15 +245,15 @@ def _draw_budget_cell_wide(
     is_focused = state.selected_matrix_row == ROW_BUDGET
     val_text = f"[ {state.crust_budget:.2f} C / {state.relief_budget:.2f} R ]"
     text_col = (
-        config.COLOR_INPUT_ACTIVE
+        theme.COLOR_INPUT_ACTIVE
         if is_focused
-        else config.COLOR_HUD_TEXT_NORMAL
+        else theme.COLOR_HUD_TEXT_NORMAL
     )
 
     if is_focused:
         pygame.draw.rect(
             screen,
-            config.COLOR_SELECTION,
+            theme.COLOR_SELECTION,
             cell_rect,
             2,
         )
@@ -287,19 +287,19 @@ def _draw_world_seed_cell(
 
     if is_typing:
         val_text = _format_typing_seed(state.seed_input_buffer)
-        text_col = config.COLOR_INPUT_ACTIVE
+        text_col = theme.COLOR_INPUT_ACTIVE
     else:
         val_text = f"[ {state.world_seed} ]"
         text_col = (
-            config.COLOR_INPUT_ACTIVE
+            theme.COLOR_INPUT_ACTIVE
             if is_focused
-            else config.COLOR_HUD_TEXT_NORMAL
+            else theme.COLOR_HUD_TEXT_NORMAL
         )
 
     if is_focused:
         pygame.draw.rect(
             screen,
-            config.COLOR_SELECTION,
+            theme.COLOR_SELECTION,
             cell_rect,
             2,
         )
