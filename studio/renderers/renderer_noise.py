@@ -30,6 +30,9 @@ class RendererNoise(BaseChunkRenderer):
             net_line_width=state.net_line_width,
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
+            chamfer_enabled=state.is_chamfer_active,
+            chamfer_ratio=state.chamfer_ratio,
+            band_id_lut=state.active_band_id_lut,
         )
         super().__init__(screen, ChunkManager(self.provider))
 
@@ -46,6 +49,7 @@ class RendererNoise(BaseChunkRenderer):
         self._last_net_enabled: bool = state.net_enabled
         self._last_tile_size: int = state.tile_size
         self._last_tile_stepping: bool = state.tile_stepping_enabled
+        self._last_chamfer_active: bool = state.is_chamfer_active
 
     def render(self, state: StudioState, fps: float) -> None:
         """Syncs state, runs preview/refinement pipeline, and draws HUD."""
@@ -56,18 +60,21 @@ class RendererNoise(BaseChunkRenderer):
         self.draw_studio_footer(
             active_mode=3,
             extra_ctrl="[WASD]: Pan | [Click/Enter]: Edit Seed",
+            mode_hitboxes=state.mode_hitboxes,
         )
 
     def _sync_provider_state(self, state: StudioState) -> None:
         """Pushes pending noise, scale, offset, visual, and LUT updates."""
         prof = state.profiles.active_noise
         pal_name, active_lut = state.active_palette
+        chamfer_active = state.is_chamfer_active
 
         tile_changed = (
             state.tile_size != self._last_tile_size
             or state.tile_stepping_enabled != self._last_tile_stepping
         )
         net_changed = state.net_enabled != self._last_net_enabled
+        chamfer_changed = chamfer_active != self._last_chamfer_active
         profile_key_changed = prof.profile_name != self._last_noise_key
         palette_changed = pal_name != self._last_palette_name
 
@@ -84,17 +91,21 @@ class RendererNoise(BaseChunkRenderer):
             or prof.noise_type != self._last_noise_type
         )
 
-        if tile_changed or net_changed:
+        if tile_changed or net_changed or chamfer_changed or palette_changed:
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
                 net_line_width=state.net_line_width,
                 tile_stepping_enabled=state.tile_stepping_enabled,
                 tile_size=state.tile_size,
+                chamfer_enabled=chamfer_active,
+                chamfer_ratio=state.chamfer_ratio,
+                band_id_lut=state.active_band_id_lut,
             )
             self._last_net_enabled = state.net_enabled
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
+            self._last_chamfer_active = chamfer_active
 
         if profile_key_changed:
             gen = NoiseGenerator(prof)
@@ -120,7 +131,9 @@ class RendererNoise(BaseChunkRenderer):
             self._last_palette_name = pal_name
 
         needs_tile_regen = state.tile_stepping_enabled and (
-            net_changed or (palette_changed and state.net_enabled)
+            net_changed
+            or chamfer_changed
+            or (palette_changed and (state.net_enabled or chamfer_active))
         )
         if tile_changed or needs_tile_regen:
             self._invalidate_preview()
@@ -148,12 +161,18 @@ class RendererNoise(BaseChunkRenderer):
         prof = state.profiles.active_noise
         pal_name, _ = state.active_palette
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )
         net_tag = "ACTIVE" if state.net_enabled else "OFF"
+        save_tag = (
+            f" | SAVE: {state.modal.active_save_name}"
+            if state.modal.active_save_name
+            else ""
+        )
 
         hud_lines: List[Tuple[str, Tuple[int, int, int]]] = [
             (
@@ -162,7 +181,8 @@ class RendererNoise(BaseChunkRenderer):
                 theme.COLOR_HUD_TEXT_ACTIVE,
             ),
             (
-                f"PROFILE: {prof.profile_name} | PALETTE: {pal_name}",
+                f"PROFILE: {prof.profile_name}{save_tag} | "
+                f"PALETTE: {pal_name}",
                 theme.COLOR_HUD_TEXT_NORMAL,
             ),
             (

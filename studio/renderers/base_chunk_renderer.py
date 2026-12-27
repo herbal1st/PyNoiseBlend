@@ -6,6 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 import config
+from core.chamfer_engine import apply_tile_chamfers
 from core.contour_engine import (
     draw_culled_contour_net_to_surface,
     draw_tile_contour_edges_to_surface,
@@ -180,13 +181,26 @@ class BaseChunkRenderer(BaseRenderer):
         shift_x = int(round(origin_x - snapped_ox))
         shift_y = int(round(origin_y - snapped_oy))
 
-        field = provider.sample_viewport_field(
-            origin_x=snapped_ox,
-            origin_y=snapped_oy,
-            width=self.width + tile_sz,
-            height=self.height + tile_sz,
-            sub_factor=1,
-        )
+        is_chamfer = state.is_chamfer_active
+        if is_chamfer:
+            field_pad = provider.sample_viewport_field(
+                origin_x=snapped_ox - float(tile_sz),
+                origin_y=snapped_oy - float(tile_sz),
+                width=self.width + (3 * tile_sz),
+                height=self.height + (3 * tile_sz),
+                sub_factor=1,
+            )
+            field = np.ascontiguousarray(field_pad[1:-1, 1:-1])
+        else:
+            field_pad = None
+            field = provider.sample_viewport_field(
+                origin_x=snapped_ox,
+                origin_y=snapped_oy,
+                width=self.width + tile_sz,
+                height=self.height + tile_sz,
+                sub_factor=1,
+            )
+
         self._last_scrub_field = field
         self._preview_origin_x = snapped_ox + (0.5 * float(tile_sz))
         self._preview_origin_y = snapped_oy + (0.5 * float(tile_sz))
@@ -214,6 +228,17 @@ class BaseChunkRenderer(BaseRenderer):
             small_surf = self._get_scratch_surface(w_dim, h_dim)
             pygame.surfarray.blit_array(small_surf, transposed)
             pygame.transform.scale(small_surf, (full_w, full_h), tile_surf)
+
+            if is_chamfer and field_pad is not None:
+                apply_tile_chamfers(
+                    surface=tile_surf,
+                    tile_heights=field_pad,
+                    band_lut=lut,
+                    band_id_lut=state.active_band_id_lut,
+                    tile_size=tile_sz,
+                    chamfer_ratio=state.chamfer_ratio,
+                    padded=True,
+                )
 
         self._preview_surface.blit(tile_surf, (-shift_x, -shift_y))
 

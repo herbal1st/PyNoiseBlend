@@ -15,6 +15,9 @@ DEFAULT_TILE_SIZE: int = 4  # pixels
 MIN_TILE_SIZE: int = 4  # pixels
 MAX_TILE_SIZE: int = 16  # pixels
 WARP_FACTOR: float = 0.15  # fraction
+DEFAULT_BANDED_PALETTE: bool = False  # toggle
+DEFAULT_CHAMFER_ENABLED: bool = False  # toggle
+DEFAULT_CHAMFER_RATIO: float = 0.29289  # fraction
 
 # ------ Relief Net (Isoline) Settings ------
 DEFAULT_NET_ENABLED: bool = False  # toggle

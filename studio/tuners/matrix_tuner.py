@@ -30,7 +30,9 @@ ROW_SUBSAMPLE: int = 5
 ROW_SEED: int = 6
 ROW_WORLD_SEED: int = 7
 ROW_BUDGET: int = 8
-MATRIX_ROW_COUNT: int = 9
+ROW_WORLD: int = 9
+MATRIX_ROW_COUNT: int = 10
+_MODE4_ROW_ORDER: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6, 9, 7, 8)
 
 
 def is_discrete_matrix_row(row: int) -> bool:
@@ -41,15 +43,22 @@ def is_discrete_matrix_row(row: int) -> bool:
         ROW_SUBSAMPLE,
         ROW_SEED,
         ROW_WORLD_SEED,
+        ROW_WORLD,
     )
 
 
 def move_matrix_row(state: "StudioState", direction: int) -> None:
     """Steps matrix row selection up or down."""
-    max_rows = MATRIX_ROW_COUNT if state.active_mode == 4 else 7
-    state.selected_matrix_row = (
-        state.selected_matrix_row + direction
-    ) % max_rows
+    if state.active_mode == 4:
+        cur = (
+            _MODE4_ROW_ORDER.index(state.selected_matrix_row)
+            if state.selected_matrix_row in _MODE4_ROW_ORDER
+            else 0
+        )
+        nxt = (cur + direction) % len(_MODE4_ROW_ORDER)
+        state.selected_matrix_row = _MODE4_ROW_ORDER[nxt]
+        return
+    state.selected_matrix_row = (state.selected_matrix_row + direction) % 7
 
 
 def move_matrix_column(state: "StudioState", direction: int) -> None:
@@ -133,6 +142,10 @@ def step_matrix_param(
     is_mode_world = state.active_mode == 4
     col = state.selected_matrix_col if is_mode_world else 0
     row = state.selected_matrix_row
+
+    if row == ROW_WORLD and is_mode_world:
+        state.cycle_world_profile(direction)
+        return
 
     if is_mode_world and col == 1 and not state.formula.uses_relief:
         return

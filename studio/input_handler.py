@@ -45,6 +45,10 @@ class InputHandler:
                     return False
                 continue
 
+            if state.modal.is_open:
+                state.modal.handle_event(event, state)
+                continue
+
             if event.type == pygame.KEYDOWN:
                 if not self._handle_key_down(state, event):
                     return False
@@ -70,7 +74,7 @@ class InputHandler:
             elif event.type == pygame.MOUSEWHEEL and event.y != 0:
                 self._handle_mouse_wheel(state, event.y)
 
-        if not state.is_editing_seed:
+        if not state.is_editing_seed and not state.modal.is_open:
             self._handle_held_keys(state, dt)
 
         return True
@@ -105,6 +109,14 @@ class InputHandler:
             return False
 
         mods = pygame.key.get_mods()
+        ctrl_held = bool(mods & pygame.KMOD_CTRL)
+        if ctrl_held and event.key == pygame.K_s:
+            state.modal.open_save(state)
+            return True
+        if ctrl_held and event.key == pygame.K_l:
+            state.modal.open_load()
+            return True
+
         shift_held = bool(mods & pygame.KMOD_SHIFT)
         mode_keys = (
             pygame.K_1,
@@ -125,6 +137,10 @@ class InputHandler:
             state.mark_discrete_change()
         elif event.key == pygame.K_SPACE:
             state.step_tile_size(-1 if shift_held else 1)
+        elif event.key == pygame.K_t:
+            state.toggle_chamfer_mode()
+        elif event.key == pygame.K_f:
+            self._handle_formula_key(state, -1 if shift_held else 1)
         elif event.key == pygame.K_TAB:
             self._handle_tab_key(state, -1 if shift_held else 1)
         elif event.key == pygame.K_b:
@@ -133,6 +149,8 @@ class InputHandler:
             state.cycle_palette(-1 if shift_held else 1)
         elif event.key == pygame.K_i:
             state.toggle_inversion()
+        elif event.key == pygame.K_g:
+            state.toggle_banded_mode()
         elif event.key == pygame.K_p:
             if state.active_mode == 2:
                 state.toggle_perspective()
@@ -155,14 +173,23 @@ class InputHandler:
 
         return True
 
-    def _handle_tab_key(self, state: StudioState, direction: int) -> None:
-        """Cycles active formula or world source on TAB press."""
+    def _handle_formula_key(
+        self,
+        state: StudioState,
+        direction: int,
+    ) -> None:
+        """Cycles active mathematical formula on F key press."""
         if state.active_mode in (1, 4):
             state.cycle_formula_1d(direction)
             self._clamp_focus_for_active_mode(state)
         elif state.active_mode == 2:
             state.cycle_formula_2d(direction)
             self._clamp_focus_for_active_mode(state)
+
+    def _handle_tab_key(self, state: StudioState, direction: int) -> None:
+        """Cycles active world build or source on TAB key press."""
+        if state.active_mode == 4:
+            state.cycle_world_profile(direction)
         elif state.active_mode in (5, 6, 7):
             state.cycle_light_world_source(direction)
 
@@ -174,8 +201,6 @@ class InputHandler:
         """Cycles active domain profile on B key press."""
         if state.active_mode == 3:
             state.cycle_noise_profile(direction)
-        elif state.active_mode == 4:
-            state.cycle_world_profile(direction)
         elif state.active_mode == 5:
             state.cycle_lighting_profile(direction)
         elif state.active_mode == 6:
@@ -231,7 +256,26 @@ class InputHandler:
         button: int,
         pos: Tuple[int, int],
     ) -> None:
-        """Selects clicked cell, toggles parameters, or engages drag."""
+        """Selects clicked tab/cell, toggles parameters, or drags."""
+        if button == 1:
+            if (
+                state.modal.save_btn_rect is not None
+                and state.modal.save_btn_rect.collidepoint(pos)
+            ):
+                state.modal.open_save(state)
+                return
+            if (
+                state.modal.load_btn_rect is not None
+                and state.modal.load_btn_rect.collidepoint(pos)
+            ):
+                state.modal.open_load()
+                return
+            for mode_id, rect in state.mode_hitboxes.items():
+                if rect.collidepoint(pos):
+                    state.sync_to_mode(mode_id)
+                    self._clamp_focus_for_active_mode(state)
+                    return
+
         shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
         deck_handlers = {
             5: lighting_tuner.handle_mouse_down,
@@ -460,8 +504,10 @@ class InputHandler:
     def _handle_held_keys(self, state: StudioState, dt: float) -> None:
         """Processes held keys for camera panning and continuous scaling."""
         keys = pygame.key.get_pressed()
+        mods = pygame.key.get_mods()
+        ctrl_held = bool(mods & pygame.KMOD_CTRL)
 
-        if state.active_mode in (3, 4, 5, 6, 7):
+        if state.active_mode in (3, 4, 5, 6, 7) and not ctrl_held:
             step = config.TEST_PAN_SPEED * dt
             if keys[pygame.K_w]:
                 state.cam_y -= step
@@ -478,7 +524,7 @@ class InputHandler:
             return
 
         direction = 1 if move_right else -1
-        shift_held = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        shift_held = bool(mods & pygame.KMOD_SHIFT)
 
         if state.active_mode == 7:
             ocean_tuner.handle_held_key(state, direction, dt)

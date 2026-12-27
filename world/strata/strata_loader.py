@@ -57,14 +57,21 @@ class StrataLoader:
         name: str,
         keyframes: List[StrataKeyframe],
     ) -> StrataProfile:
-        """Bakes normal, inverted, and speed LUTs into a StrataProfile."""
+        """Bakes linear, banded, inverted, and speed LUTs into profile."""
         color_lut, speed_lut = cls._bake_luts(keyframes)
         inverted_lut = np.ascontiguousarray(color_lut[::-1])
+        band_lut, band_id_lut = cls._bake_band_luts(keyframes)
+        inverted_band_lut = np.ascontiguousarray(band_lut[::-1])
+        inverted_band_id_lut = np.ascontiguousarray(band_id_lut[::-1])
         return StrataProfile(
             profile_name=name,
             keyframes=tuple(keyframes),
             color_lut=color_lut,
             inverted_lut=inverted_lut,
+            band_lut=band_lut,
+            inverted_band_lut=inverted_band_lut,
+            band_id_lut=band_id_lut,
+            inverted_band_id_lut=inverted_band_id_lut,
             speed_lut=speed_lut,
         )
 
@@ -169,6 +176,40 @@ class StrataLoader:
         speed_lut = speed_interp.astype(np.float32)
 
         return np.ascontiguousarray(color_lut), np.ascontiguousarray(speed_lut)
+
+    @classmethod
+    def _bake_band_luts(
+        cls,
+        keyframes: List[StrataKeyframe],
+    ) -> Tuple[NDArray[np.uint8], NDArray[np.uint8]]:
+        """Quantizes keyframes at exact midpoints into stepped band LUTs."""
+        xp = np.array([kf.elevation for kf in keyframes], dtype=np.float32)
+        sample_points = np.linspace(0.0, 1.0, 1024, dtype=np.float32)
+
+        if len(keyframes) == 1:
+            slot_indices = np.zeros(1024, dtype=np.intp)
+        else:
+            midpoints = (xp[:-1] + xp[1:]) * np.float32(0.5)
+            slot_indices = np.searchsorted(
+                midpoints, sample_points, side="right"
+            )
+
+        colors = np.array([kf.color for kf in keyframes], dtype=np.uint8)
+        band_lut = np.ascontiguousarray(colors[slot_indices])
+
+        canonical_ids: List[int] = []
+        curr_id: int = 0
+        prev_color: Optional[Tuple[int, int, int]] = None
+        for kf in keyframes:
+            if prev_color is not None and kf.color != prev_color:
+                curr_id += 1
+            canonical_ids.append(curr_id)
+            prev_color = kf.color
+
+        id_arr = np.array(canonical_ids, dtype=np.uint8)
+        band_id_lut = np.ascontiguousarray(id_arr[slot_indices])
+
+        return band_lut, band_id_lut
 
     @classmethod
     def _build_builtin_heatmaps(cls) -> Dict[str, StrataProfile]:

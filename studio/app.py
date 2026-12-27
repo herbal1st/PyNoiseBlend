@@ -1,5 +1,6 @@
 """Master studio application loop coordinating input, math, and renderers."""
 
+from pathlib import Path
 from typing import Dict, List
 import numpy as np
 from numpy.typing import NDArray
@@ -21,6 +22,11 @@ from studio.renderers.renderer_lighting import RendererLighting
 from studio.renderers.renderer_noise import RendererNoise
 from studio.renderers.renderer_ocean import RendererOcean
 from studio.renderers.renderer_world import RendererWorld
+from studio.renderers.save_load_modal import (
+    draw_save_load_dock,
+    draw_save_load_modal,
+    draw_status_toast,
+)
 from studio.state import StudioState
 from utils.error_handler import install_crash_handler
 
@@ -37,6 +43,8 @@ class TerrainStudioApp:
             (config.SCREEN_WIDTH, config.SCREEN_HEIGHT)
         )
         pygame.display.set_caption(config.APP_TITLE)
+        icon_path = Path(__file__).resolve().parents[1] / "icon.png"
+        pygame.display.set_icon(pygame.image.load(str(icon_path)))
         self.clock: pygame.time.Clock = pygame.time.Clock()
 
         self.state: StudioState = StudioState()
@@ -95,13 +103,33 @@ class TerrainStudioApp:
                     break
 
                 self.state.tick_timers(dt)
-                if self.state.active_mode == 5:
-                    self.renderer_lighting.update(self.state, dt_anim)
-                elif self.state.active_mode == 6:
-                    self.renderer_atmosphere.update(self.state, dt_anim)
-                elif self.state.active_mode == 7:
-                    self.renderer_ocean.update(self.state, dt_anim)
+                if not self.state.modal.is_open:
+                    if self.state.active_mode == 5:
+                        self.renderer_lighting.update(self.state, dt_anim)
+                    elif self.state.active_mode == 6:
+                        self.renderer_atmosphere.update(self.state, dt_anim)
+                    elif self.state.active_mode == 7:
+                        self.renderer_ocean.update(self.state, dt_anim)
+
                 self._render_active_mode()
+                draw_save_load_dock(
+                    self.screen,
+                    self.renderer_1d.font,
+                    self.state.modal,
+                    self.state.active_mode,
+                )
+                if self.state.modal.is_open:
+                    draw_save_load_modal(
+                        self.screen,
+                        self.renderer_1d.font,
+                        self.state.modal,
+                    )
+                elif self.state.modal.status_message:
+                    draw_status_toast(
+                        self.screen,
+                        self.renderer_1d.font,
+                        self.state.modal,
+                    )
                 pygame.display.flip()
         finally:
             pygame.quit()
@@ -130,7 +158,7 @@ class TerrainStudioApp:
                 self.renderer_1d.update_surface(self.state, frame_1d)
                 self.state.needs_rebuild_1d = False
 
-            self.renderer_1d.render()
+            self.renderer_1d.render(self.state)
 
         elif self.state.active_mode == 2:
             if self.state.needs_rebuild_2d:

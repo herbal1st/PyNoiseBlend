@@ -5,6 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 import config
+from core.chamfer_engine import apply_tile_chamfers
 from core.contour_engine import (
     ContourScratch,
     create_contour_scratch,
@@ -68,6 +69,16 @@ class Renderer2DSynth(BaseRenderer):
             target_w = w_dim * state.tile_size
             target_h = h_dim * state.tile_size
             scaled = pygame.transform.scale(scratch, (target_w, target_h))
+            if state.is_chamfer_active:
+                apply_tile_chamfers(
+                    surface=scaled,
+                    tile_heights=heightfield,
+                    band_lut=lut,
+                    band_id_lut=state.active_band_id_lut,
+                    tile_size=state.tile_size,
+                    chamfer_ratio=state.chamfer_ratio,
+                    padded=False,
+                )
             self.rendered_surface.blit(scaled, (0, 0))
             return
 
@@ -81,7 +92,9 @@ class Renderer2DSynth(BaseRenderer):
         """Blits baked 2D surface, HUD metadata, and studio footer."""
         self.screen.blit(self.rendered_surface, (0, 0))
         self._draw_hud(state, fps)
-        self.draw_studio_footer(active_mode=2)
+        self.draw_studio_footer(
+            active_mode=2, mode_hitboxes=state.mode_hitboxes
+        )
 
     def _get_contour_scratch(self) -> ContourScratch:
         """Lazily allocates reusable (W, H) buffers for contours."""
@@ -152,8 +165,9 @@ class Renderer2DSynth(BaseRenderer):
             type_tag = "2-LAYER"
             persp_tag = "WARPED" if state.is_warped else "RADIAL"
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )

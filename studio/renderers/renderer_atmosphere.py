@@ -100,7 +100,9 @@ class RendererAtmosphere(BaseWorldLightingRenderer):
         self._render_atmosphere_stack(state)
 
         self._draw_hud(state, fps)
-        self.draw_studio_footer(active_mode=6)
+        self.draw_studio_footer(
+            active_mode=6, mode_hitboxes=state.mode_hitboxes
+        )
 
     def _render_atmosphere_stack(self, state: StudioState) -> None:
         """Evaluates unified lightmap+shadows and cloud overlay."""
@@ -168,8 +170,9 @@ class RendererAtmosphere(BaseWorldLightingRenderer):
         ap = state.profiles.active_atmosphere
         pal_name, _ = state.active_palette
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )

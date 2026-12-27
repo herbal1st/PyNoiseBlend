@@ -62,6 +62,7 @@ class RendererLighting(BaseWorldLightingRenderer):
         self.draw_studio_footer(
             active_mode=5,
             extra_ctrl="[WASD]: Pan",
+            mode_hitboxes=state.mode_hitboxes,
         )
 
     def _draw_lighting_overlay(self, state: StudioState) -> None:
@@ -129,8 +130,9 @@ class RendererLighting(BaseWorldLightingRenderer):
         lp = state.profiles.active_lighting
         pal_name, _ = state.active_palette
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )

@@ -80,6 +80,7 @@ class BaseRenderer:
         self,
         active_mode: int = 1,
         extra_ctrl: str = "",
+        mode_hitboxes: Optional[Dict[int, pygame.Rect]] = None,
     ) -> None:
         """Renders adaptive 2-line or 3-line studio controls dock."""
         pad = 6
@@ -87,7 +88,7 @@ class BaseRenderer:
         line_h = self.font.get_linesize()
 
         segments = self._build_footer_segments(active_mode)
-        nav_w = sum(surf.get_width() for surf, _ in segments)
+        nav_w = sum(surf.get_width() for surf, _, _ in segments)
 
         line2_str, line3_str = self._resolve_mode_control_lines(
             active_mode, extra_ctrl
@@ -118,7 +119,9 @@ class BaseRenderer:
         )
         self.screen.blit(bg_surf, (rx, ry))
 
-        self._draw_footer_nav_line(segments, rx + pad, ry + pad, line_h)
+        self._draw_footer_nav_line(
+            segments, rx + pad, ry + pad, line_h, mode_hitboxes
+        )
 
         y2 = ry + pad + line_h + line_gap
         self.screen.blit(surf_line2, (rx + pad, y2))
@@ -130,8 +133,8 @@ class BaseRenderer:
     def _build_footer_segments(
         self,
         active_mode: int,
-    ) -> List[Tuple[pygame.Surface, bool]]:
-        """Renders footer mode tags and marks the active mode segment."""
+    ) -> List[Tuple[pygame.Surface, int, bool]]:
+        """Renders footer mode tags with mode IDs and active flag."""
         mode_tags = (
             ("[1] Wave Math", 1),
             ("[2] 2D Strata", 2),
@@ -148,10 +151,12 @@ class BaseRenderer:
             " | ", True, theme.COLOR_HUD_TEXT_MUTED
         )
 
-        segments: List[Tuple[pygame.Surface, bool]] = [(prefix_surf, False)]
+        segments: List[Tuple[pygame.Surface, int, bool]] = [
+            (prefix_surf, 0, False)
+        ]
         for idx, (lbl, mid) in enumerate(mode_tags):
             if idx > 0:
-                segments.append((pipe_surf, False))
+                segments.append((pipe_surf, 0, False))
             is_active = mid == active_mode
             color = (
                 theme.COLOR_HUD_TEXT_ACTIVE
@@ -159,7 +164,7 @@ class BaseRenderer:
                 else theme.COLOR_HUD_TEXT_NORMAL
             )
             surf = self.font.render(lbl, True, color)
-            segments.append((surf, is_active))
+            segments.append((surf, mid, is_active))
 
         return segments
 
@@ -171,94 +176,106 @@ class BaseRenderer:
         """Returns (line2_text, line3_text) cleanly formatted per mode."""
         if active_mode == 1:
             line2 = (
-                "[1-7]: View | [TAB]: Formula | [SPACE]: Step | "
-                "[C/I]: Palette | [N]: Net | [R]: Reset"
+                "[1-7]: View | [F]: Formula | [SPACE]: Step | "
+                "[C/I/G]: Palette | [N]: Net | [R]: Reset | "
+                "[Ctrl+S/L]: Save/Load"
             )
             return line2, ""
 
         if active_mode == 2:
             line2 = (
-                "[1-7]: View | [TAB]: Formula | [SPACE]: Step | "
-                "[C/I]: Palette | [P]: Perspective | [N]: Net | [R]: Reset"
+                "[1-7]: View | [F]: Formula | [SPACE/T]: Tile/Chamfer | "
+                "[C/I/G]: Palette | [P]: Persp | [N]: Net | [R]: Reset | "
+                "[Ctrl+S/L]: Save/Load"
             )
             return line2, ""
 
         if active_mode == 3:
             line2 = (
-                "[1-7]: View | [B]: Profile | [SPACE]: Step | "
-                "[C/I]: Palette | [N]: Net"
+                "[1-7]: View | [B]: Profile | [SPACE/T]: Tile/Chamfer | "
+                "[C/I/G]: Palette | [N]: Net"
             )
             line3 = (
                 "[WASD]: Pan | [BKSP/HOME]: Origin | "
-                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset | [Click/Enter]: Seed"
+                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset | "
+                "[Click/Enter]: Seed | [Ctrl+S/L]: Save/Load"
             )
             return line2, line3
 
         if active_mode == 4:
             line2 = (
-                "[1-7]: View | [TAB]: Formula | [B]: World Build | "
-                "[SPACE]: Step | [C/I]: Palette | [N]: Net"
+                "[1-7]: View | [TAB]: World | [F]: Formula | "
+                "[SPACE/T]: Tile/Chamfer | [C/I/G]: Palette | [N]: Net"
             )
             line3 = (
                 "[WASD]: Pan | [BKSP/HOME]: Origin | "
                 "[LMB/RMB/Wheel]: Nav/Zoom (+SHIFT: Layer) | "
-                "[R]: Reset | [Click/Enter]: Seed"
+                "[R]: Reset | [Ctrl+S/L]: Save/Load"
             )
             return line2, line3
 
         if active_mode == 5:
             line2 = (
                 "[1-7]: View | [TAB]: World | [B]: Light Preset | "
-                "[SPACE]: Step | [C/I]: Palette | [N]: Net"
+                "[SPACE/T]: Tile/Chamfer | [C/I/G]: Palette | [N]: Net"
             )
             line3 = (
                 "[WASD]: Pan | [BKSP/HOME]: Origin | "
-                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset"
+                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset | "
+                "[Ctrl+S/L]: Save/Load"
             )
             return line2, line3
 
         if active_mode == 6:
             line2 = (
                 "[1-7]: View | [TAB]: World | [B]: Atmo Preset | "
-                "[SPACE]: Step | [C/I]: Palette | [N]: Net"
+                "[SPACE/T]: Tile/Chamfer | [C/I/G]: Palette | [N]: Net"
             )
             line3 = (
                 "[WASD]: Pan | [BKSP/HOME]: Origin | "
-                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset"
+                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset | "
+                "[Ctrl+S/L]: Save/Load"
             )
             return line2, line3
 
         if active_mode == 7:
             line2 = (
                 "[1-7]: View | [TAB]: World | [B]: Ocean Preset | "
-                "[SPACE]: Step | [C/I]: Palette | [N]: Net"
+                "[SPACE/T]: Tile/Chamfer | [C/I/G]: Palette | [N]: Net"
             )
             line3 = (
                 "[WASD]: Pan | [BKSP/HOME]: Origin | "
-                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset"
+                "[LMB/RMB/Wheel]: Nav/Zoom | [R]: Reset | "
+                "[Ctrl+S/L]: Save/Load"
             )
             return line2, line3
 
-        return "[1-7]: View | [R]: Reset", ""
+        return "[1-7]: View | [R]: Reset | [Ctrl+S/L]: Save/Load", ""
 
     def _draw_footer_nav_line(
         self,
-        segments: List[Tuple[pygame.Surface, bool]],
+        segments: List[Tuple[pygame.Surface, int, bool]],
         start_x: int,
         start_y: int,
         line_h: int,
+        mode_hitboxes: Optional[Dict[int, pygame.Rect]] = None,
     ) -> None:
-        """Blits mode segments and frames active mode in selection blue."""
+        """Blits mode segments, records hitboxes, and frames active tab."""
+        if mode_hitboxes is not None:
+            mode_hitboxes.clear()
+
         curr_x = start_x
-        for surf, is_active in segments:
+        for surf, mid, is_active in segments:
             self.screen.blit(surf, (curr_x, start_y))
+            rect = pygame.Rect(
+                curr_x - 3,
+                start_y - 1,
+                surf.get_width() + 6,
+                line_h + 2,
+            )
+            if mid > 0 and mode_hitboxes is not None:
+                mode_hitboxes[mid] = rect
             if is_active:
-                rect = (
-                    curr_x - 3,
-                    start_y - 1,
-                    surf.get_width() + 6,
-                    line_h + 2,
-                )
                 pygame.draw.rect(
                     self.screen,
                     theme.COLOR_SELECTION,

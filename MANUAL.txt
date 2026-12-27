@@ -73,6 +73,27 @@ WARP_FACTOR                   : Curvature strength used by Mode 2's Warped
                                 base ridges into winding, organic mountains.
                                 Metric: Fraction multiplier [0.0 - 1.0] (float).
 
+DEFAULT_BANDED_PALETTE        : Initial state of Stepped Banded Palette mode
+                                on launch (toggled live with [G]). When True,
+                                stretches each strata keyframe color to the
+                                midpoint between neighbors for crisp, flat
+                                elevation bands instead of smooth gradients.
+                                Metric: Toggle boolean (bool).
+
+DEFAULT_CHAMFER_ENABLED       : Initial state of Tile Corner Chamfering on
+                                launch (toggled live with [T]). When True and
+                                both Tile Stepping ([SPACE]) and Banded Mode
+                                ([G]) are active, rounds sharp tile corners
+                                with diagonal triangular chamfers.
+                                Metric: Toggle boolean (bool).
+
+DEFAULT_CHAMFER_RATIO         : Corner bevel size as a fraction of the active
+                                tile size, clamped between 1 pixel and 0.5x
+                                tile size. The default 0.29289 produces exact
+                                regular-octagon tiles; 0.5 produces 45-degree
+                                diamond bevels.
+                                Metric: Tile-size fraction [0.0 - 0.5] (float).
+
 
 [RELIEF NET (ISOLINE) SETTINGS]
 -------------------------------------------------------------------------------

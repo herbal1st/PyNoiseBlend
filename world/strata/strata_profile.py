@@ -16,6 +16,10 @@ class StrataProfile:
     keyframes: Tuple[StrataKeyframe, ...]
     color_lut: NDArray[np.uint8]
     inverted_lut: NDArray[np.uint8]
+    band_lut: NDArray[np.uint8]
+    inverted_band_lut: NDArray[np.uint8]
+    band_id_lut: NDArray[np.uint8]
+    inverted_band_id_lut: NDArray[np.uint8]
     speed_lut: NDArray[np.float32]
 
     def get_color(self, elevation: float) -> Tuple[int, int, int]:

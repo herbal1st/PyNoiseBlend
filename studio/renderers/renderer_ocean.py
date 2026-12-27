@@ -111,7 +111,9 @@ class RendererOcean(BaseWorldLightingRenderer):
         self._render_ocean_stack(state)
 
         self._draw_hud(state, fps)
-        self.draw_studio_footer(active_mode=7)
+        self.draw_studio_footer(
+            active_mode=7, mode_hitboxes=state.mode_hitboxes
+        )
 
     def _render_ocean_stack(self, state: StudioState) -> None:
         """Evaluates surf, lightmap, and optional live cloud overlay."""
@@ -272,8 +274,9 @@ class RendererOcean(BaseWorldLightingRenderer):
         op = state.profiles.active_ocean
         pal_name, _ = state.active_palette
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )

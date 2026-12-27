@@ -15,6 +15,7 @@ from studio.tuners.matrix_tuner import (
     ROW_SCALE,
     ROW_SEED,
     ROW_SUBSAMPLE,
+    ROW_WORLD,
     ROW_WORLD_SEED,
 )
 from utils.noise.noise_generator import NoiseProfile
@@ -72,6 +73,7 @@ def draw_parameter_matrix(
 
     rows = list(_BASE_ROWS)
     if is_mode_world:
+        rows.append((ROW_WORLD, "WORLD     :"))
         rows.append((ROW_WORLD_SEED, "WORLD SEED:"))
         rows.append((ROW_BUDGET, "BUDGET    :"))
 
@@ -79,6 +81,12 @@ def draw_parameter_matrix(
         ry = y + pad + ((row_idx + 1) * line_h)
         lbl_surf = font.render(row_lbl, True, theme.COLOR_HUD_TEXT_NORMAL)
         screen.blit(lbl_surf, (x + pad, ry))
+
+        if row_id == ROW_WORLD and is_mode_world:
+            _draw_world_profile_cell(
+                screen, font, state, x, ry, pad, lbl_w, col_w, line_h
+            )
+            continue
 
         if row_id == ROW_BUDGET and is_mode_world:
             _draw_budget_cell_wide(
@@ -220,6 +228,45 @@ def _draw_matrix_cell(
             else theme.COLOR_HUD_TEXT_NORMAL
         )
     )
+    t_surf = font.render(val_text, True, text_col)
+    screen.blit(t_surf, (cx + 4, ry))
+
+
+def _draw_world_profile_cell(
+    screen: pygame.Surface,
+    font: pygame.font.Font,
+    state: StudioState,
+    x: int,
+    ry: int,
+    pad: int,
+    lbl_w: int,
+    col_w: int,
+    line_h: int,
+) -> None:
+    """Renders the wide world.yaml build selector row cell."""
+    cx = x + pad + lbl_w
+    cell_w = (col_w * 3) - 6
+    cell_rect = pygame.Rect(cx, ry - 1, cell_w, line_h - 1)
+    for col_idx in range(3):
+        state.matrix_hitboxes[(ROW_WORLD, col_idx)] = cell_rect
+
+    is_focused = state.selected_matrix_row == ROW_WORLD
+    wp_name = state.profiles.active_world.profile_name
+    val_text = f"[ {wp_name} ]"
+    text_col = (
+        theme.COLOR_INPUT_ACTIVE
+        if is_focused
+        else theme.COLOR_HUD_TEXT_NORMAL
+    )
+
+    if is_focused:
+        pygame.draw.rect(
+            screen,
+            theme.COLOR_SELECTION,
+            cell_rect,
+            2,
+        )
+
     t_surf = font.render(val_text, True, text_col)
     screen.blit(t_surf, (cx + 4, ry))
 

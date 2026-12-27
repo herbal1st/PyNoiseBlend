@@ -38,6 +38,9 @@ class WorldChunkProvider(BaseChunkProvider):
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
         compute_gradients: bool = config.ENABLE_SLOPE_GRADIENTS,
+        chamfer_enabled: bool = False,
+        chamfer_ratio: float = config.DEFAULT_CHAMFER_RATIO,
+        band_id_lut: Optional[NDArray[np.uint8]] = None,
     ) -> None:
         """Binds profiles, sets up noise engines, and links formula."""
         super().__init__(
@@ -48,6 +51,9 @@ class WorldChunkProvider(BaseChunkProvider):
             net_line_width=net_line_width,
             tile_stepping_enabled=tile_stepping_enabled,
             tile_size=tile_size,
+            chamfer_enabled=chamfer_enabled,
+            chamfer_ratio=chamfer_ratio,
+            band_id_lut=band_id_lut,
         )
         self.world_profile: WorldProfile = world_profile
         self.world_seed: int = (
@@ -193,13 +199,20 @@ class WorldChunkProvider(BaseChunkProvider):
         wx_origin = float(cx * chunk_sz)
         wy_origin = float(cy * chunk_sz)
 
-        if self.tile_stepping_enabled and self.compute_gradients:
-            h, gx, gy, rgb_buffer = self._generate_tiled_chunk_data(
-                wx_origin, wy_origin, chunk_sz, t_sz
+        use_tiled_halo = self.tile_stepping_enabled and (
+            self.compute_gradients
+            or (self.chamfer_enabled and not self.net_enabled)
+        )
+        if use_tiled_halo:
+            h, gx, gy, rgb_buffer, h_tile_pad = (
+                self._generate_tiled_chunk_data(
+                    wx_origin, wy_origin, chunk_sz, t_sz
+                )
             )
             surface = self._bake_surface_from_rgb(
                 rgb_buffer, chunk_sz, target_surface=target_surface
             )
+            self._apply_chamfers_if_active(surface, h_tile_pad, padded=True)
             return Chunk(
                 cx=cx,
                 cy=cy,
@@ -307,11 +320,12 @@ class WorldChunkProvider(BaseChunkProvider):
         tile_sz: int,
     ) -> Tuple[
         NDArray[np.float32],
-        NDArray[np.float32],
-        NDArray[np.float32],
+        Optional[NDArray[np.float32]],
+        Optional[NDArray[np.float32]],
         NDArray[np.uint8],
+        NDArray[np.float32],
     ]:
-        """Computes tile-centroid heights and smooth tile-to-tile slopes."""
+        """Computes tile-centroid heights and optional tile slopes."""
         tiles_per_chunk = max(1, chunk_sz // tile_sz)
         pad_tiles = tiles_per_chunk + 2
         t_f = float(tile_sz)
@@ -325,28 +339,31 @@ class WorldChunkProvider(BaseChunkProvider):
             tile_size=0,
             upscale=False,
         )
-        gy_full, gx_full = np.gradient(h_tile_pad)
-        inv_step = np.float32(1.0 / t_f)
-
         h_tile = h_tile_pad[1:-1, 1:-1]
-        gx_tile = (gx_full[1:-1, 1:-1] * inv_step).astype(np.float32)
-        gy_tile = (gy_full[1:-1, 1:-1] * inv_step).astype(np.float32)
 
         h = np.ascontiguousarray(
             np.repeat(np.repeat(h_tile, tile_sz, axis=0), tile_sz, axis=1)[
                 :chunk_sz, :chunk_sz
             ].astype(np.float32)
         )
-        gx = np.ascontiguousarray(
-            np.repeat(np.repeat(gx_tile, tile_sz, axis=0), tile_sz, axis=1)[
-                :chunk_sz, :chunk_sz
-            ].astype(np.float32)
-        )
-        gy = np.ascontiguousarray(
-            np.repeat(np.repeat(gy_tile, tile_sz, axis=0), tile_sz, axis=1)[
-                :chunk_sz, :chunk_sz
-            ].astype(np.float32)
-        )
+
+        gx: Optional[NDArray[np.float32]] = None
+        gy: Optional[NDArray[np.float32]] = None
+        if self.compute_gradients:
+            gy_full, gx_full = np.gradient(h_tile_pad)
+            inv_step = np.float32(1.0 / t_f)
+            gx_tile = (gx_full[1:-1, 1:-1] * inv_step).astype(np.float32)
+            gy_tile = (gy_full[1:-1, 1:-1] * inv_step).astype(np.float32)
+            gx = np.ascontiguousarray(
+                np.repeat(
+                    np.repeat(gx_tile, tile_sz, axis=0), tile_sz, axis=1
+                )[:chunk_sz, :chunk_sz].astype(np.float32)
+            )
+            gy = np.ascontiguousarray(
+                np.repeat(
+                    np.repeat(gy_tile, tile_sz, axis=0), tile_sz, axis=1
+                )[:chunk_sz, :chunk_sz].astype(np.float32)
+            )
 
         if self.net_enabled:
             halo = self._tile_halo_width()
@@ -365,7 +382,7 @@ class WorldChunkProvider(BaseChunkProvider):
         else:
             rgb_buffer = self._render_field_to_rgb(h)
 
-        return h, gx, gy, rgb_buffer
+        return h, gx, gy, rgb_buffer, h_tile_pad
 
     def _sample_padded_elevation(
         self,

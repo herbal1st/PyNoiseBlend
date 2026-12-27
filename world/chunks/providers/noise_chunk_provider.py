@@ -24,6 +24,9 @@ class NoiseChunkProvider(BaseChunkProvider):
         net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
+        chamfer_enabled: bool = False,
+        chamfer_ratio: float = config.DEFAULT_CHAMFER_RATIO,
+        band_id_lut: Optional[NDArray[np.uint8]] = None,
     ) -> None:
         """Binds noise engine and shared chunk/visual configuration."""
         super().__init__(
@@ -34,6 +37,9 @@ class NoiseChunkProvider(BaseChunkProvider):
             net_line_width=net_line_width,
             tile_stepping_enabled=tile_stepping_enabled,
             tile_size=tile_size,
+            chamfer_enabled=chamfer_enabled,
+            chamfer_ratio=chamfer_ratio,
+            band_id_lut=band_id_lut,
         )
         self._generator: NoiseGenerator = generator
 
@@ -69,6 +75,38 @@ class NoiseChunkProvider(BaseChunkProvider):
         wx: float = float(cx * c_sz)
         wy: float = float(cy * c_sz)
         t_sz = self.tile_size if self.tile_stepping_enabled else 0
+
+        if (
+            self.tile_stepping_enabled
+            and self.chamfer_enabled
+            and not self.net_enabled
+        ):
+            t_f = float(t_sz)
+            pad_tiles = max(1, c_sz // t_sz) + 2
+            h_tile_pad = self._generator.sample_grid(
+                origin_x=wx + (0.5 * t_f) - t_f,
+                origin_y=wy + (0.5 * t_f) - t_f,
+                width=pad_tiles,
+                height=pad_tiles,
+                step=t_f,
+                tile_size=0,
+                sub_factor=1,
+                upscale=False,
+            )
+            h_tile = h_tile_pad[1:-1, 1:-1]
+            field = np.ascontiguousarray(
+                np.repeat(np.repeat(h_tile, t_sz, axis=0), t_sz, axis=1)[
+                    :c_sz, :c_sz
+                ].astype(np.float32)
+            )
+            rgb_buffer = self._render_field_to_rgb(field)
+            surface = self._bake_surface_from_rgb(
+                rgb_buffer, c_sz, target_surface=target_surface
+            )
+            self._apply_chamfers_if_active(surface, h_tile_pad, padded=True)
+            return Chunk(
+                cx=cx, cy=cy, size=c_sz, elevation=field, surface=surface
+            )
 
         if self.net_enabled and self.tile_stepping_enabled:
             halo = self._tile_halo_width()

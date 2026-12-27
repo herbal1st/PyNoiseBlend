@@ -5,6 +5,7 @@ import numpy as np
 from numpy.typing import NDArray
 import pygame
 import config
+from core.chamfer_engine import apply_tile_chamfers
 from core.contour_engine import bake_contour_net
 from world.chunks.chunk import Chunk
 from world.chunks.chunk_profile import ChunkProfile
@@ -23,6 +24,9 @@ class BaseChunkProvider(ChunkProvider):
         net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
+        chamfer_enabled: bool = False,
+        chamfer_ratio: float = config.DEFAULT_CHAMFER_RATIO,
+        band_id_lut: Optional[NDArray[np.uint8]] = None,
     ) -> None:
         """Initializes shared chunk dimensions, LUT, and visual settings."""
         self._chunk_profile: ChunkProfile = chunk_profile
@@ -32,6 +36,9 @@ class BaseChunkProvider(ChunkProvider):
         self.net_line_width: float = net_line_width
         self.tile_stepping_enabled: bool = tile_stepping_enabled
         self.tile_size: int = tile_size
+        self.chamfer_enabled: bool = chamfer_enabled
+        self.chamfer_ratio: float = chamfer_ratio
+        self.band_id_lut: Optional[NDArray[np.uint8]] = band_id_lut
 
     @property
     def chunk_profile(self) -> ChunkProfile:
@@ -49,14 +56,23 @@ class BaseChunkProvider(ChunkProvider):
         net_line_width: float = config.DEFAULT_NET_LINE_WIDTH,
         tile_stepping_enabled: bool = False,
         tile_size: int = config.DEFAULT_TILE_SIZE,
+        chamfer_enabled: Optional[bool] = None,
+        chamfer_ratio: Optional[float] = None,
+        band_id_lut: Optional[NDArray[np.uint8]] = None,
         **kwargs: Any,
     ) -> None:
-        """Updates runtime isoline and tile stepping configurations."""
+        """Updates runtime isoline, tile stepping, and chamfer settings."""
         self.net_enabled = net_enabled
         self.net_intervals = net_intervals
         self.net_line_width = net_line_width
         self.tile_stepping_enabled = tile_stepping_enabled
         self.tile_size = tile_size
+        if chamfer_enabled is not None:
+            self.chamfer_enabled = chamfer_enabled
+        if chamfer_ratio is not None:
+            self.chamfer_ratio = chamfer_ratio
+        if band_id_lut is not None:
+            self.band_id_lut = band_id_lut
 
     def rebake_chunk_surface(
         self,
@@ -80,6 +96,30 @@ class BaseChunkProvider(ChunkProvider):
             rgb_buffer, c_sz, target_surface=chunk.surface
         )
         chunk.set_surface(surface)
+
+    def _apply_chamfers_if_active(
+        self,
+        surface: pygame.Surface,
+        tile_heights: NDArray[np.float32],
+        padded: bool = True,
+    ) -> None:
+        """Applies corner chamfers onto tiled surface when active."""
+        if (
+            not self.chamfer_enabled
+            or not self.tile_stepping_enabled
+            or self.net_enabled
+            or self.band_id_lut is None
+        ):
+            return
+        apply_tile_chamfers(
+            surface=surface,
+            tile_heights=tile_heights,
+            band_lut=self.color_lut,
+            band_id_lut=self.band_id_lut,
+            tile_size=self.tile_size,
+            chamfer_ratio=self.chamfer_ratio,
+            padded=padded,
+        )
 
     def _tile_halo_width(self) -> int:
         """Computes safe pixel halo width for tiled contour borders."""

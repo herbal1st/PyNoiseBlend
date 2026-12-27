@@ -41,6 +41,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
         self._last_net_enabled: bool = state.net_enabled
         self._last_tile_size: int = state.tile_size
         self._last_tile_stepping: bool = state.tile_stepping_enabled
+        self._last_chamfer_active: bool = state.is_chamfer_active
         self._last_crust_budget: float = state.crust_budget
         self._last_relief_budget: float = state.relief_budget
         self._last_struct_sig: Tuple = self._compute_struct_signature(state)
@@ -265,7 +266,11 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
         pad = 8
         line_h = self.font.get_linesize() + 2
         lbl_w = 110
-        val_w = 195
+        max_val_w = max(
+            (self.font.size(format_value(r_id))[0] for r_id, _ in rows),
+            default=0,
+        )
+        val_w = max(195, max_val_w + 14)
         box_w = pad + lbl_w + val_w + pad
         box_h = pad + ((len(rows) + 1) * line_h) + pad
 
@@ -427,6 +432,9 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
             compute_gradients=True,
+            chamfer_enabled=state.is_chamfer_active,
+            chamfer_ratio=state.chamfer_ratio,
+            band_id_lut=state.active_band_id_lut,
         )
         b_p = profiles.get(b_k)
         m_p = profiles.get(m_k)
@@ -442,11 +450,13 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
     def _sync_provider_state(self, state: StudioState) -> None:
         """Synchronizes world source, scales, offsets, visuals, and LUTs."""
         pal_name, active_lut = state.active_palette
+        chamfer_active = state.is_chamfer_active
         tile_changed = (
             state.tile_size != self._last_tile_size
             or state.tile_stepping_enabled != self._last_tile_stepping
         )
         net_changed = state.net_enabled != self._last_net_enabled
+        chamfer_changed = chamfer_active != self._last_chamfer_active
         palette_changed = pal_name != self._last_palette_name
         budget_changed = (
             abs(state.crust_budget - self._last_crust_budget) > 1e-4
@@ -465,6 +475,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             self._last_net_enabled = state.net_enabled
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
+            self._last_chamfer_active = chamfer_active
             self._last_crust_budget = state.crust_budget
             self._last_relief_budget = state.relief_budget
             return
@@ -494,24 +505,30 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             if not state.is_scrubbing:
                 self._mark_chunks_stale()
 
-        if tile_changed or net_changed:
+        if tile_changed or net_changed or chamfer_changed or palette_changed:
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
                 net_line_width=state.net_line_width,
                 tile_stepping_enabled=state.tile_stepping_enabled,
                 tile_size=state.tile_size,
+                chamfer_enabled=chamfer_active,
+                chamfer_ratio=state.chamfer_ratio,
+                band_id_lut=state.active_band_id_lut,
             )
             self._last_net_enabled = state.net_enabled
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
+            self._last_chamfer_active = chamfer_active
 
         if palette_changed:
             self.provider.set_color_lut(active_lut)
             self._last_palette_name = pal_name
 
         needs_tile_regen = state.tile_stepping_enabled and (
-            net_changed or (palette_changed and state.net_enabled)
+            net_changed
+            or chamfer_changed
+            or (palette_changed and (state.net_enabled or chamfer_active))
         )
         if tile_changed or needs_tile_regen:
             self._invalidate_preview()

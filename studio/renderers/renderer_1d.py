@@ -161,10 +161,12 @@ class Renderer1D(BaseRenderer):
             line_lut=line_lut,
         )
 
-    def render(self) -> None:
+    def render(self, state: StudioState) -> None:
         """Blits the cached 1D frame and overlays unified footer."""
         self.screen.blit(self.cached_surface, (0, 0))
-        self.draw_studio_footer(active_mode=1)
+        self.draw_studio_footer(
+            active_mode=1, mode_hitboxes=state.mode_hitboxes
+        )
 
     def _draw_panel(
         self,

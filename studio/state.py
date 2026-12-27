@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 import pygame
 import config
 from core.formulas import FORMULA_CATALOG, PRESETS_2D, FormulaPreset, Preset2D
+from studio.modal_controller import ModalController
 from studio.profile_registry import ProfileRegistry
 from studio.tuners.matrix_tuner import ROW_WORLD_SEED
 from utils.noise.noise_generator import (
@@ -74,6 +75,9 @@ class StudioState:
     net_intervals: float = config.DEFAULT_NET_INTERVALS
     net_line_width: float = config.DEFAULT_NET_LINE_WIDTH
     is_inverted: bool = False
+    is_banded: bool = config.DEFAULT_BANDED_PALETTE
+    chamfer_enabled: bool = config.DEFAULT_CHAMFER_ENABLED
+    chamfer_ratio: float = config.DEFAULT_CHAMFER_RATIO
     is_warped: bool = False
     compute_gradients: bool = config.ENABLE_SLOPE_GRADIENTS
 
@@ -144,6 +148,8 @@ class StudioState:
     matrix_hitboxes: Dict[Tuple[int, int], pygame.Rect] = field(
         default_factory=dict
     )
+    mode_hitboxes: Dict[int, pygame.Rect] = field(default_factory=dict)
+    modal: ModalController = field(default_factory=ModalController)
 
     def __post_init__(self) -> None:
         """Applies startup world, lighting, atmosphere, and ocean presets."""
@@ -171,19 +177,51 @@ class StudioState:
     def active_palette(self) -> Tuple[str, NDArray[np.uint8]]:
         """Returns active palette name and contiguous (1024, 3) LUT array."""
         prof = self.profiles.active_strata
-        lut = prof.inverted_lut if self.is_inverted else prof.color_lut
-        name = (
-            f"[INV] {prof.profile_name}"
-            if self.is_inverted
-            else prof.profile_name
+        if self.is_banded:
+            lut = (
+                prof.inverted_band_lut
+                if self.is_inverted
+                else prof.band_lut
+            )
+        else:
+            lut = prof.inverted_lut if self.is_inverted else prof.color_lut
+
+        tags = []
+        if self.is_inverted:
+            tags.append("INV")
+        if self.is_banded:
+            tags.append("BAND")
+
+        prefix = f"[{'|'.join(tags)}] " if tags else ""
+        return f"{prefix}{prof.profile_name}", lut
+
+    @property
+    def is_chamfer_active(self) -> bool:
+        """Returns True when tile corner chamfering is active."""
+        return (
+            self.tile_stepping_enabled
+            and self.chamfer_enabled
+            and self.is_banded
+            and not self.net_enabled
         )
-        return name, lut
+
+    @property
+    def active_band_id_lut(self) -> NDArray[np.uint8]:
+        """Returns active 1,024-slot canonical band ID lookup table."""
+        prof = self.profiles.active_strata
+        return (
+            prof.inverted_band_id_lut
+            if self.is_inverted
+            else prof.band_id_lut
+        )
 
     @property
     def active_light_world_label(self) -> str:
         """Returns display label for the active Mode 5-7 world source."""
         if self.light_world_source_index == 0:
-            return "MODE 4 (LIVE)"
+            if self.modal.active_save_name:
+                return self.modal.active_save_name
+            return "LIVE"
         idx = (self.light_world_source_index - 1) % len(
             self.profiles.world_keys
         )
@@ -297,7 +335,8 @@ class StudioState:
             self.save_ocean_to_working()
 
     def tick_timers(self, dt: float) -> None:
-        """Advances settle debounce timer and triggers final refinement."""
+        """Advances settle debounce and modal status toast timers."""
+        self.modal.tick(dt)
         if not self.is_scrubbing:
             return
         self.scrub_timer -= dt
@@ -544,6 +583,18 @@ class StudioState:
     def toggle_inversion(self) -> None:
         """Toggles color ramp inversion on and off."""
         self.is_inverted = not self.is_inverted
+        self.mark_discrete_change()
+
+    def toggle_banded_mode(self) -> None:
+        """Toggles stepped strata color banding on and off."""
+        self.is_banded = not self.is_banded
+        self.mark_discrete_change()
+
+    def toggle_chamfer_mode(self) -> None:
+        """Toggles tile corner chamfering when tile stepping is active."""
+        if not self.tile_stepping_enabled:
+            return
+        self.chamfer_enabled = not self.chamfer_enabled
         self.mark_discrete_change()
 
     def toggle_perspective(self) -> None:

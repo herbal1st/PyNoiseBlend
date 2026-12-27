@@ -278,7 +278,7 @@ Decoupled Formula & World Build Architecture:
 World recipes in profiles/world.yaml (loaded by WorldProfileLoader in
 world/chunks/world_profile.py) act purely as initial noise-engine setups.
 Mode 4 shares the active formula directly with Modes 1 and 2, so you can swap
-any of the 11 formulas live ([TAB]) or switch noise builds ([B]) independently,
+any of the 11 formulas live ([F]) or switch noise builds ([TAB]) independently,
 and even rebind individual layer presets directly inside the parameter deck.
 
 
@@ -498,6 +498,15 @@ normal color_lut and its reversed inverted_lut once at load time. Pressing
 [I] swaps the active table instantaneously with zero runtime re-baking,
 turning Greyscale into a negative view or flipping ocean/mountain polarity.
 
+Stepped Banded Palettes (Key [G]):
+Pressing [G] switches between smooth linear color gradients and crisp, flat
+elevation bands without changing profiles/strata.yaml. At startup, StrataLoader
+pre-bakes band_lut and inverted_band_lut by stretching each keyframe color to
+the exact midpoint between neighboring thresholds, merging consecutive
+identical colors into a single canonical band ID. This produces sharp
+topographical color bands in smooth view and guarantees matching neighbor
+colors for Tile Corner Chamfering ([T]).
+
 
 [6.0 THE UNIFIED TERRAIN STUDIO & INSPECTION SUITE]
 -------------------------------------------------------------------------------
@@ -510,6 +519,14 @@ The Modular Studio Architecture (studio/):
 - Profile Registry (profile_registry.py): Loads all YAML presets (Chunk,
   Noise, World, Strata, Lighting, Atmosphere, Ocean), maintains working clones
   in memory so disk files stay pristine, and handles preset cycling/resets.
+- Save/Load Modal & World Serializer (modal_controller.py,
+  renderers/save_load_modal.py, world/world_serializer.py): Provides a
+  centered [Ctrl+S] / [Ctrl+L] modal popup, a top-right [ SAVE ] [ LOAD ]
+  quick-access dock, and a centered confirmation toast. Saves worlds as
+  self-contained JSON files (saves/*.json) containing resolved terrain, strata
+  keyframes, lighting, atmosphere, ocean, and studio presets—allowing future
+  standalone players to load worlds with zero PyYAML or profiles/ dependency.
+  Solar, cloud, and ocean animations pause cleanly while the modal is open.
 - Studio Theme (theme.py): Holds internal UI colors for HUD cards, borders,
   selection highlights, and 1D oscilloscope plots.
 - Mode Tuners (studio/tuners/):
@@ -524,7 +541,8 @@ The Modular Studio Architecture (studio/):
     stepping, continuous scrubbing, and safety bounds, sharing common helpers
     via deck_helpers.py.
 - Input Router (input_handler.py): Pure Pygame event polling, mouse drag
-  tracking, wheel routing, and held-key handling delegating to the tuners.
+  tracking, wheel routing, clickable footer mode tabs, and held-key handling
+  delegating to the tuners.
 
 Shared Base & Chunk Renderers (studio/renderers/):
 - BaseRenderer (base_renderer.py): Provides shared monospace typography,
@@ -598,14 +616,15 @@ The 7 Studio Viewports (studio/renderers/):
      using that profile.
 
 4. Mode 4: Composite World Explorer (renderer_world.py):
-   - Streams infinite procedural worlds driven by the active formula from
-     FORMULA_CATALOG and the active noise layer profiles.
+   - Streams infinite procedural worlds driven by the active formula ([F]) from
+     FORMULA_CATALOG and the active world/noise builds ([TAB]).
    - Interactive 3-Column Parameter Matrix Deck:
      * Columns: BASE (D), RELIEF (M), and CRUST (C).
      * Middle column (RELIEF) automatically dims and shows [ Silenced ] when
        a 2-layer formula is selected.
      * Rows: PROFILE, SCALE, OCTAVES, PERSIST, LACUNARITY, SUB-SAMPLE, SEED,
-       WORLD SEED, and the master base row BUDGET: [ 0.40 C / 0.60 R ].
+       WORLD (world.yaml build selector), WORLD SEED, and the master base row
+       BUDGET: [ 0.40 C / 0.60 R ].
    - Profile Rebinding: Click or scroll PROFILE in any column to swap which
      noise preset drives that specific layer (e.g. swap Crust from Simplex to
      Value noise).
@@ -617,11 +636,11 @@ The 7 Studio Viewports (studio/renderers/):
      shifts tectonic crust height versus mountain relief across the planet live.
 
 5. Mode 5: Solar Lighting Studio (renderer_lighting.py):
-   - Inherits your live Mode 4 world (MODE 4 (LIVE)) by default—or lets you
-     compare the baseline world.yaml builds (SIMPLEX, PERLIN, PERFORMANT)
-     directly via [TAB / SHIFT + TAB]—using its own gradient-enabled
-     ChunkManager (compute_gradients=True) so Mode 4 continues to skip slope
-     math when not in lighting view.
+   - Inherits your live Mode 4 workspace (LIVE, or the active <save_name> when
+     a save is loaded) by default—or lets you compare the baseline world.yaml
+     builds (SIMPLEX, PERLIN, PERFORMANT) directly via [TAB / SHIFT + TAB]—
+     using its own gradient-enabled ChunkManager (compute_gradients=True) so
+     Mode 4 continues to skip slope math when not in lighting view.
    - Evaluates hillshading on a tunable screen-relative lightmap divider
      (LM SUB-SMP: 1x, 2x, 4x, 8x, 16x). In Tile Mode ([SPACE]), switches to
      exact 1:1 tile-centroid lighting with nearest-neighbor scaling so every
@@ -654,7 +673,9 @@ The 7 Studio Viewports (studio/renderers/):
      weather cycles.
    - Regional Moisture & Mountain Uplift: Combines a static macro moisture field
      with a block-smoothed terrain halo so clouds naturally gather over humid
-     basins and high mountain ranges.
+     basins and high mountain ranges. Note: Uplift reads the raw heightfield
+     directly, so toggling color inversion ([I]) causes clouds to gather
+     over inverted basins and valleys.
    - Atmosphere Control Deck: Focused 22-row interactive deck exposing Preset,
      World, Scale, Sub-Sample, Clouds, Shadows, Cloud Scale, Octaves, Coverage,
      Sharpness, Opacity, Self-Shade, Wind Speed, Wind Angle, Wind Veer, Wind
@@ -705,6 +726,16 @@ When chunks request an outer halo (such as wx - halo) for seamless edge
 contours, tiled grid evaluation aligns blocks to global tile boundaries and
 slices by the exact sub-tile remainder, keeping retro pixel blocks and chunk
 seams locked cleanly to world coordinates during panning with zero jitter.
+
+Tile Corner Chamfering (Key [T], core/chamfer_engine.py):
+When Tile Stepping ([SPACE]), Banded Palette Mode ([G]), and standard non-Net
+view are active, pressing [T] rounds sharp tile corners with 45-degree
+triangular chamfers (defaulting to a regular-octagon ratio of 0.29289, clamped
+between 1px and 0.5x tile_size). To stay fast, ChamferEngine pre-renders tiny
+4-corner transparent triangle stamps once per color band and stamps them over
+a 1-tile border halo around each chunk and live preview. Each corner checks its
+own 2x2 diagonal neighbors using canonical band IDs so diagonal ridges bridge
+cleanly without pinwheel artifacts.
 
 
 [8.0 SHARED TOPOGRAPHICAL RELIEF NET (ISOLINE ENGINE)]
@@ -784,7 +815,7 @@ values). Left-drag panning and layer shifting stay unchanged.
 
 VIEWPORT & GENERAL NAVIGATION:
 -------------------------------------------------------------------------------
-    1 - 7               : Switch Viewport Mode:
+    1 - 7               : Switch Viewport Mode (or Left-Click footer tabs):
                             [1] 1D Wave Oscilloscope
                             [2] 2D Spatial Synthesizer
                             [3] Raw Noise Inspector
@@ -793,15 +824,20 @@ VIEWPORT & GENERAL NAVIGATION:
                             [6] Atmosphere & Weather Studio
                             [7] Ocean & Coastal Hydrology Studio
 
-    TAB / SHIFT + TAB   : Cycle active mathematical formula forward / backward
+    F / SHIFT + F       : Cycle active mathematical formula forward / backward
                           (Modes 1, 2, and 4; automatically dims silenced
-                          layers in Mode 4 matrix), or cycle active World
-                          source in Modes 5, 6, and 7 (MODE 4 (LIVE) and
-                          world.yaml).
+                          layers in Mode 4 matrix).
 
-    B / SHIFT + B       : Cycle active YAML Build / Noise Profile (Modes 3
-                          and 4), Solar Lighting Preset (Mode 5), Atmosphere
-                          Preset (Mode 6), or Ocean Preset (Mode 7).
+    TAB / SHIFT + TAB   : Cycle active World Build / Source forward / backward
+                          across Modes 4, 5, 6, and 7 (Mode 4 workspace /
+                          active save vs. world.yaml baseline presets).
+
+    B / SHIFT + B       : Cycle active Noise Profile (Mode 3), Solar Lighting
+                          Preset (Mode 5), Atmosphere Preset (Mode 6), or Ocean
+                          Preset (Mode 7).
+
+    Ctrl+S / Ctrl+L     : Open Save World / Load World modal popup (also
+                          accessible via top-right [ SAVE ] [ LOAD ] buttons).
 
     WASD                : Pan camera smoothly across terrain (Modes 3 - 7).
 
@@ -820,9 +856,12 @@ VIEWPORT & GENERAL NAVIGATION:
                           Modes 1, 2, and 4).
 
     SPACE / SHIFT+SPACE : Step tile size coarser / finer (OFF -> 4 -> 8 -> 16).
+    T                   : Toggle Tile Corner Chamfering (active in Tile Mode
+                          when Banded Mode [G] is on and Net [N] is off).
 
     C / SHIFT + C       : Cycle active color palette forward / backward.
 
+    G                   : Toggle Stepped Banded Palette mode on/off.
     I                   : Toggle palette color inversion on/off (also mirrors
                           the ocean waterline depth band in Mode 7).
     P                   : Toggle spatial perspective (Mode 2 only: Radial/Warped).
@@ -836,7 +875,7 @@ VIEWPORT & GENERAL NAVIGATION:
     SHIFT + R           : Reset ONLY the focused layer or active preset back
                           to baseline defaults.
 
-    ESCAPE / CLOSE      : Clean application shutdown (or cancels seed typing).
+    ESCAPE / CLOSE      : Clean application shutdown (or cancels modal/seed).
 
 
 MATRIX DECK CONTROLS (MODES 3 & 4):
@@ -844,7 +883,7 @@ MATRIX DECK CONTROLS (MODES 3 & 4):
     UP / DOWN           : Move row focus across parameters:
                           Profile -> Scale -> Octaves -> Persist ->
                           Lacunarity -> Sub-Sample -> Seed ->
-                          World Seed (Mode 4) -> Budget (Mode 4).
+                          World (Mode 4) -> World Seed (Mode 4) -> Budget (4).
 
     SHIFT + UP / DOWN   : Move column focus between layers in Mode 4:
                           [ BASE (D) | RELIEF (M) | CRUST (C) ]
@@ -990,8 +1029,11 @@ pynoiseblend/
 │
 ├── config.py                     # User-facing display, startup & profile cfg
 ├── main.py                       # Root entry point; boots studio.app.run_app()
+├── icon.png                      # Application window & taskbar icon
 ├── README.md                     # Master architecture & technical specification
 ├── MANUAL.txt                    # Configuration manual & field guide
+│
+├── saves/                        # Self-contained JSON world saves (*.json)
 │
 ├── profiles/                     # Data-Driven Recipe Library
 │   ├── atmosphere.yaml           # Cloud, wind veer/change, moisture & uplift
@@ -1003,11 +1045,13 @@ pynoiseblend/
 │   └── world.yaml                # World builds (seed & noise layer bindings)
 │
 ├── core/                         # Mathematical & Procedural Kernel (Pure NumPy)
+│   ├── chamfer_engine.py         # Pre-rendered 4-corner tile chamfer kernel
 │   ├── contour_engine.py         # Slope-normalized, culled & tile isoline kernel
 │   ├── formulas.py               # Master 11-formula catalog, presets & 2D specs
 │   └── wave_synthesizer.py       # 1D/2D wave math, dynamic centers & meshes
 │
 ├── world/                        # Spatial World & Streaming Engine
+│   ├── world_serializer.py       # Self-contained JSON world save/load module
 │   ├── atmosphere/               # Living Atmosphere & Weather Subsystem
 │   │   ├── atmosphere_profile.py # AtmosphereProfile data model & YAML loader
 │   │   └── cloud_engine.py       # Padded clouds, sub-cell shadows & dark cores
@@ -1043,6 +1087,7 @@ pynoiseblend/
 ├── studio/                       # Developer Inspection & Wave Math Preview Suite
 │   ├── app.py                    # Master studio lifecycle manager & main loop
 │   ├── input_handler.py          # Unified mouse, wheel & keyboard router
+│   ├── modal_controller.py       # Save/Load modal state, events & toast timer
 │   ├── profile_registry.py       # YAML profile loader, working clones & cycler
 │   ├── state.py                  # Session state store, timers & seed modal
 │   ├── theme.py                  # Studio UI, HUD & oscilloscope colors
@@ -1064,7 +1109,8 @@ pynoiseblend/
 │       ├── renderer_lighting.py  # Mode 5: Solar Lighting & Hillshading Studio
 │       ├── renderer_noise.py     # Mode 3: Raw Noise Explorer
 │       ├── renderer_ocean.py     # Mode 7: Ocean & Coastal Hydrology Studio
-│       └── renderer_world.py     # Mode 4: Procedural World Explorer
+│       ├── renderer_world.py     # Mode 4: Procedural World Explorer
+│       └── save_load_modal.py    # Save/Load modal, top-right dock & toast UI
 │
 └── utils/                        # Generic Utilities, Resampling & Noise Engines
     ├── error_handler.py          # fail_fast() and global crash pause hook

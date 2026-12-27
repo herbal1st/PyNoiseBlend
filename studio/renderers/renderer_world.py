@@ -37,6 +37,9 @@ class RendererWorld(BaseChunkRenderer):
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
             compute_gradients=state.compute_gradients,
+            chamfer_enabled=state.is_chamfer_active,
+            chamfer_ratio=state.chamfer_ratio,
+            band_id_lut=state.active_band_id_lut,
         )
         self.provider.set_layer_offsets(
             state.world_base_offset_x,
@@ -72,6 +75,7 @@ class RendererWorld(BaseChunkRenderer):
         self._last_tile_size: int = state.tile_size
         self._last_tile_stepping: bool = state.tile_stepping_enabled
         self._last_compute_gradients: bool = state.compute_gradients
+        self._last_chamfer_active: bool = state.is_chamfer_active
 
     def render(self, state: StudioState, fps: float) -> None:
         """Syncs recipes, runs preview/refinement pipeline, and draws."""
@@ -82,38 +86,73 @@ class RendererWorld(BaseChunkRenderer):
         self.draw_studio_footer(
             active_mode=4,
             extra_ctrl="[WASD]: Pan | [Click/Enter]: Edit Seed",
+            mode_hitboxes=state.mode_hitboxes,
         )
 
     def _sync_provider_state(self, state: StudioState) -> None:
-        """Synchronizes world recipe, formula, scales, offsets, and LUT."""
+        """Synchronizes formula, seeds, budgets, layers, and LUT."""
         wp = state.profiles.active_world
-        formula = state.formula
         pal_name, active_lut = state.active_palette
+        chamfer_active = state.is_chamfer_active
 
-        world_profile_changed = (
+        struct_changed = (
             wp.profile_name != self._last_world_profile_key
-            or formula.name != self._last_formula_name
-        )
-        world_seed_changed = state.world_seed != self._last_world_seed
-        bindings_changed = (
-            state.world_base_profile_key != self._last_base_key
+            or state.formula.name != self._last_formula_name
+            or state.world_base_profile_key != self._last_base_key
             or state.world_macro_profile_key != self._last_macro_key
             or state.world_crust_profile_key != self._last_crust_key
+            or state.compute_gradients != self._last_compute_gradients
         )
+        if struct_changed:
+            self._rebuild_provider(state, active_lut)
+            return
+
+        if state.world_seed != self._last_world_seed:
+            self.provider.sync_world_seed(
+                state.world_seed, state.profiles.working_noise
+            )
+            self._last_world_seed = state.world_seed
+            self._record_layer_snapshots(state)
+            self._invalidate_preview()
+            self.chunk_manager.clear()
+
         budget_changed = (
             abs(state.crust_budget - self._last_crust_budget) > 1e-4
             or abs(state.relief_budget - self._last_relief_budget) > 1e-4
         )
+        if budget_changed:
+            self.provider.set_budget(
+                state.crust_budget, state.relief_budget
+            )
+            self._last_crust_budget = state.crust_budget
+            self._last_relief_budget = state.relief_budget
+            if not state.is_scrubbing:
+                self._mark_chunks_stale()
 
-        tile_changed = (
-            state.tile_size != self._last_tile_size
-            or state.tile_stepping_enabled != self._last_tile_stepping
-        )
-        net_changed = state.net_enabled != self._last_net_enabled
-        palette_changed = pal_name != self._last_palette_name
-        grad_changed = state.compute_gradients != self._last_compute_gradients
+        any_layer_changed, scale_only = self._check_layer_changes(state)
+        if any_layer_changed:
+            if scale_only:
+                b_p = state.get_layer_profile(0)
+                m_p = state.get_layer_profile(1)
+                c_p = state.get_layer_profile(2)
+                self.provider.set_layer_scales(
+                    b_p.scale if b_p else 100.0,
+                    m_p.scale if m_p else 100.0,
+                    c_p.scale if c_p else 100.0,
+                )
+                if not state.is_scrubbing:
+                    self._mark_chunks_stale()
+            else:
+                for col in (0, 1, 2):
+                    key = state.get_layer_profile_key(col)
+                    prof = state.get_layer_profile(col)
+                    if key is not None and prof is not None:
+                        self.provider.sync_layer_profile(col, key, prof)
+                self._invalidate_preview()
+                self.chunk_manager.clear()
+            self._record_layer_snapshots(state)
 
-        offsets_changed = (
+        offset_changed = (
             abs(state.world_base_offset_x - self._last_base_ox) > 1e-4
             or abs(state.world_base_offset_y - self._last_base_oy) > 1e-4
             or abs(state.world_macro_offset_x - self._last_macro_ox) > 1e-4
@@ -121,56 +160,7 @@ class RendererWorld(BaseChunkRenderer):
             or abs(state.world_crust_offset_x - self._last_crust_ox) > 1e-4
             or abs(state.world_crust_offset_y - self._last_crust_oy) > 1e-4
         )
-
-        layer_params_changed, scale_only_changed = self._check_layer_changes(
-            state
-        )
-
-        if world_profile_changed:
-            self._rebuild_provider(state, active_lut)
-            return
-
-        if budget_changed:
-            self.provider.set_budget(state.crust_budget, state.relief_budget)
-            self._last_crust_budget = state.crust_budget
-            self._last_relief_budget = state.relief_budget
-            if not state.is_scrubbing:
-                self._mark_chunks_stale()
-
-        if grad_changed:
-            self.provider.set_compute_gradients(state.compute_gradients)
-            self._last_compute_gradients = state.compute_gradients
-            if state.compute_gradients:
-                self._invalidate_preview()
-                self.chunk_manager.clear()
-
-        if world_seed_changed:
-            self.provider.sync_world_seed(
-                state.world_seed, state.profiles.working_noise
-            )
-            self._last_world_seed = state.world_seed
-            self._invalidate_preview()
-            self.chunk_manager.clear()
-
-        if bindings_changed or layer_params_changed:
-            for col in (0, 1, 2):
-                key = state.get_layer_profile_key(col)
-                prof = state.get_layer_profile(col)
-                if key is not None and prof is not None:
-                    self.provider.sync_layer_profile(col, key, prof)
-
-            self._record_layer_snapshots(state)
-            self._last_base_key = state.world_base_profile_key
-            self._last_macro_key = state.world_macro_profile_key
-            self._last_crust_key = state.world_crust_profile_key
-
-            if bindings_changed or not scale_only_changed:
-                self._invalidate_preview()
-                self.chunk_manager.clear()
-            elif not state.is_scrubbing:
-                self._mark_chunks_stale()
-
-        if offsets_changed:
+        if offset_changed:
             self.provider.set_layer_offsets(
                 state.world_base_offset_x,
                 state.world_base_offset_y,
@@ -188,24 +178,38 @@ class RendererWorld(BaseChunkRenderer):
             if not state.is_scrubbing:
                 self._mark_chunks_stale()
 
-        if tile_changed or net_changed:
+        tile_changed = (
+            state.tile_size != self._last_tile_size
+            or state.tile_stepping_enabled != self._last_tile_stepping
+        )
+        net_changed = state.net_enabled != self._last_net_enabled
+        chamfer_changed = chamfer_active != self._last_chamfer_active
+        palette_changed = pal_name != self._last_palette_name
+
+        if tile_changed or net_changed or chamfer_changed or palette_changed:
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
                 net_line_width=state.net_line_width,
                 tile_stepping_enabled=state.tile_stepping_enabled,
                 tile_size=state.tile_size,
+                chamfer_enabled=chamfer_active,
+                chamfer_ratio=state.chamfer_ratio,
+                band_id_lut=state.active_band_id_lut,
             )
             self._last_net_enabled = state.net_enabled
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
+            self._last_chamfer_active = chamfer_active
 
         if palette_changed:
             self.provider.set_color_lut(active_lut)
             self._last_palette_name = pal_name
 
         needs_tile_regen = state.tile_stepping_enabled and (
-            net_changed or (palette_changed and state.net_enabled)
+            net_changed
+            or chamfer_changed
+            or (palette_changed and (state.net_enabled or chamfer_active))
         )
         if tile_changed or needs_tile_regen:
             self._invalidate_preview()
@@ -239,6 +243,9 @@ class RendererWorld(BaseChunkRenderer):
             tile_stepping_enabled=state.tile_stepping_enabled,
             tile_size=state.tile_size,
             compute_gradients=state.compute_gradients,
+            chamfer_enabled=state.is_chamfer_active,
+            chamfer_ratio=state.chamfer_ratio,
+            band_id_lut=state.active_band_id_lut,
         )
         self.provider.set_layer_offsets(
             state.world_base_offset_x,
@@ -259,6 +266,7 @@ class RendererWorld(BaseChunkRenderer):
         self._last_macro_key = state.world_macro_profile_key
         self._last_crust_key = state.world_crust_profile_key
         self._last_compute_gradients = state.compute_gradients
+        self._last_chamfer_active = state.is_chamfer_active
         self._record_layer_snapshots(state)
 
     def _check_layer_changes(self, state: StudioState) -> Tuple[bool, bool]:
@@ -320,15 +328,20 @@ class RendererWorld(BaseChunkRenderer):
 
     def _draw_hud(self, state: StudioState, fps: float) -> None:
         """Renders world metadata and interactive parameter table."""
-        wp = state.profiles.active_world
         pal_name, _ = state.active_palette
 
+        chm_tag = " +CHM" if state.is_chamfer_active else ""
         step_tag = (
-            f"ACTIVE ({state.tile_size}px)"
+            f"ACTIVE ({state.tile_size}px{chm_tag})"
             if state.tile_stepping_enabled
             else "OFF (Smooth)"
         )
         net_tag = "ACTIVE" if state.net_enabled else "OFF"
+        save_tag = (
+            f" | SAVE: {state.modal.active_save_name}"
+            if state.modal.active_save_name
+            else ""
+        )
 
         hud_lines: List[Tuple[str, Tuple[int, int, int]]] = [
             (
@@ -337,7 +350,7 @@ class RendererWorld(BaseChunkRenderer):
                 theme.COLOR_HUD_TEXT_ACTIVE,
             ),
             (
-                f"RECIPE: {wp.profile_name} [SEED: {state.world_seed}] | "
+                f"WORLD SEED: {state.world_seed}{save_tag} | "
                 f"PALETTE: {pal_name}",
                 theme.COLOR_HUD_TEXT_NORMAL,
             ),
