@@ -5,10 +5,15 @@ from typing import Tuple
 import pygame
 from studio import theme
 from studio.modal_controller import ModalController, VISIBLE_MODAL_ROWS
+from studio.renderers.base_renderer import (
+    get_translucent_surface,
+    render_text_cached,
+)
 
 _MODAL_WIDTH: int = 560
 _BTN_WIDTH: int = 128
 _BTN_HEIGHT: int = 28
+_DIMMER_RGBA: Tuple[int, int, int, int] = (0, 0, 0, 130)
 
 
 def draw_save_load_dock(
@@ -23,8 +28,12 @@ def draw_save_load_dock(
     pad = 4
     gap = 6
 
-    save_surf = font.render(" SAVE ", True, theme.COLOR_HUD_TEXT_NORMAL)
-    load_surf = font.render(" LOAD ", True, theme.COLOR_HUD_TEXT_NORMAL)
+    save_surf = render_text_cached(
+        font, " SAVE ", theme.COLOR_HUD_TEXT_NORMAL
+    )
+    load_surf = render_text_cached(
+        font, " LOAD ", theme.COLOR_HUD_TEXT_NORMAL
+    )
 
     btn_h = font.get_linesize() + 6
     save_w = save_surf.get_width() + 10
@@ -35,8 +44,7 @@ def draw_save_load_dock(
     dx = sw - box_w - margin_x
     dy = margin_y
 
-    card = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-    card.fill(theme.COLOR_HUD_CARD_2D)
+    card = get_translucent_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
     screen.blit(card, (dx, dy))
 
     s_rect = pygame.Rect(dx + pad, dy + pad, save_w, btn_h)
@@ -58,8 +66,7 @@ def draw_save_load_modal(
 ) -> None:
     """Renders centered Save/Load world modal and registers hitboxes."""
     sw, sh = screen.get_size()
-    dimmer = pygame.Surface((sw, sh), pygame.SRCALPHA)
-    dimmer.fill((0, 0, 0, 130))
+    dimmer = get_translucent_surface(sw, sh, _DIMMER_RGBA)
     screen.blit(dimmer, (0, 0))
 
     pad = 16
@@ -83,8 +90,7 @@ def draw_save_load_modal(
     mx = (sw - box_w) // 2
     my = (sh - box_h) // 2
 
-    card = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-    card.fill(theme.COLOR_HUD_CARD_2D)
+    card = get_translucent_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
     screen.blit(card, (mx, my))
     pygame.draw.rect(
         screen, theme.COLOR_SELECTION, (mx, my, box_w, box_h), 2
@@ -95,7 +101,9 @@ def draw_save_load_modal(
         if modal.mode == "SAVE"
         else "LOAD WORLD (saves/*.json)"
     )
-    title_surf = font.render(title, True, theme.COLOR_HUD_TEXT_ACTIVE)
+    title_surf = render_text_cached(
+        font, title, theme.COLOR_HUD_TEXT_ACTIVE
+    )
     screen.blit(title_surf, (mx + pad, my + pad))
 
     list_x = mx + pad
@@ -107,9 +115,9 @@ def draw_save_load_modal(
 
     modal.row_hitboxes.clear()
     if not modal.files:
-        empty_surf = font.render(
+        empty_surf = render_text_cached(
+            font,
             "  (No saved worlds in saves/)",
-            True,
             theme.COLOR_HUD_TEXT_MUTED,
         )
         screen.blit(empty_surf, (list_x + 6, list_y + 8))
@@ -136,12 +144,14 @@ def draw_save_load_modal(
                 else theme.COLOR_HUD_TEXT_NORMAL
             )
             txt = f"  {modal.files[file_idx]}.json"
-            txt_surf = font.render(txt, True, name_col)
+            txt_surf = render_text_cached(font, txt, name_col)
             screen.blit(txt_surf, (list_x + 6, ry + 2))
 
     curr_y = list_y + list_h + 10
     if has_input:
-        lbl_surf = font.render("NAME:", True, theme.COLOR_HUD_TEXT_NORMAL)
+        lbl_surf = render_text_cached(
+            font, "NAME:", theme.COLOR_HUD_TEXT_NORMAL
+        )
         lbl_y = curr_y + ((in_h - lbl_surf.get_height()) // 2)
         screen.blit(lbl_surf, (mx + pad, lbl_y))
 
@@ -152,7 +162,9 @@ def draw_save_load_modal(
 
         cursor = "_" if int(time.time() * 2) % 2 == 0 else " "
         buf_txt = f" {modal.input_buffer}{cursor}"
-        buf_surf = font.render(buf_txt, True, theme.COLOR_INPUT_ACTIVE)
+        buf_surf = render_text_cached(
+            font, buf_txt, theme.COLOR_INPUT_ACTIVE
+        )
         buf_y = curr_y + ((in_h - buf_surf.get_height()) // 2)
         screen.blit(buf_surf, (in_x + 4, buf_y))
         curr_y += in_h + 12
@@ -180,8 +192,8 @@ def draw_save_load_modal(
     hint2_y = hint1_y + line_h
     hint1 = "[UP/DOWN/Wheel]: Select | [Double-Click]: Confirm"
     hint2 = "[ENTER]: Confirm | [ESC]: Cancel"
-    surf1 = font.render(hint1, True, theme.COLOR_HUD_TEXT_MUTED)
-    surf2 = font.render(hint2, True, theme.COLOR_HUD_TEXT_MUTED)
+    surf1 = render_text_cached(font, hint1, theme.COLOR_HUD_TEXT_MUTED)
+    surf2 = render_text_cached(font, hint2, theme.COLOR_HUD_TEXT_MUTED)
     screen.blit(surf1, (mx + pad, hint1_y))
     screen.blit(surf2, (mx + pad, hint2_y))
 
@@ -195,8 +207,8 @@ def draw_status_toast(
     if not modal.status_message:
         return
 
-    txt_surf = font.render(
-        modal.status_message, True, theme.COLOR_HUD_TEXT_ACTIVE
+    txt_surf = render_text_cached(
+        font, modal.status_message, theme.COLOR_HUD_TEXT_ACTIVE
     )
     pad_x = 18
     pad_y = 10
@@ -205,8 +217,7 @@ def draw_status_toast(
     bx = (screen.get_width() - box_w) // 2
     by = (screen.get_height() - box_h) // 2
 
-    card = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
-    card.fill(theme.COLOR_HUD_CARD_2D)
+    card = get_translucent_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
     screen.blit(card, (bx, by))
     pygame.draw.rect(
         screen, theme.COLOR_SELECTION, (bx, by, box_w, box_h), 2
@@ -223,7 +234,9 @@ def _draw_modal_button(
 ) -> None:
     """Draws a centered labeled action button inside the modal."""
     pygame.draw.rect(screen, border_col, rect, 2)
-    lbl_surf = font.render(label, True, theme.COLOR_HUD_TEXT_NORMAL)
+    lbl_surf = render_text_cached(
+        font, label, theme.COLOR_HUD_TEXT_NORMAL
+    )
     tx = rect.x + ((rect.width - lbl_surf.get_width()) // 2)
     ty = rect.y + ((rect.height - lbl_surf.get_height()) // 2)
     screen.blit(lbl_surf, (tx, ty))

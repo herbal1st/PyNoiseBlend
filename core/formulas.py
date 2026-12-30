@@ -6,6 +6,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 MIN_RELIEF_FACTOR: float = 0.05
+_MIN_RF: np.float32 = np.float32(MIN_RELIEF_FACTOR)
+_ONE: np.float32 = np.float32(1.0)
+_ONE_MINUS_RF: np.float32 = np.float32(1.0 - MIN_RELIEF_FACTOR)
+_PI: np.float32 = np.float32(np.pi)
 
 WaveFunction = Callable[
     [
@@ -44,159 +48,164 @@ class Preset2D:
 
 
 def _solo_base(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Returns Base Detail layer unmodified."""
     return b
 
 
 def _solo_relief(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Returns Relief Multiplier layer unmodified."""
     return r
 
 
 def _solo_crust(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Returns Continental Crust layer unmodified."""
     return c
 
 
 def _master_3_layer(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Additive crust floor scaled with relief-modulated base peaks."""
-    rf = MIN_RELIEF_FACTOR + ((1.0 - MIN_RELIEF_FACTOR) * r)
-    return (cb * c) + (rb * b * rf)
+    rf = _MIN_RF + (_ONE_MINUS_RF * r)
+    return (np.float32(cb) * c) + (np.float32(rb) * b * rf)
 
 
 def _global_envelope(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Multiplies full budgeted crust and base sum by macro envelope."""
-    return r * ((cb * c) + (rb * b))
+    return r * ((np.float32(cb) * c) + (np.float32(rb) * b))
 
 
 def _volcanic_island(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Heavy tectonic crust dome with dual-stage detail modulation."""
-    return (cb * c) + (rb * 0.80 * b * r) + (rb * 0.20 * b)
+    rb_main = np.float32(rb * 0.80)
+    rb_peak = np.float32(rb * 0.20)
+    return (np.float32(cb) * c) + (rb_main * b * r) + (rb_peak * b)
 
 
 def _inverse_crust_bypass(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Shoreline bypass preserving low relief when crust drops."""
-    rmix = (c * r) + (1.0 - c)
-    return (cb * c) + (rb * b * rmix)
+    rmix = (c * r) + (_ONE - c)
+    return (np.float32(cb) * c) + (np.float32(rb) * b * rmix)
 
 
 def _dynamic_lerp(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Smooth linear interpolation between crust and base details."""
-    return ((1.0 - r) * c) + (r * b)
+    return ((_ONE - r) * c) + (r * b)
 
 
 def _tectonic_subduction(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Squared crust basin with clamped ridge detail."""
-    return (cb * (c * c)) + (rb * b * (r * c))
+    return (np.float32(cb) * (c * c)) + (np.float32(rb) * b * (r * c))
 
 
 def _factored_virtual_crust(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Continental crust drives virtual floor and base detail peaks."""
-    return c * (cb + (rb * b))
+    return c * (np.float32(cb) + (np.float32(rb) * b))
 
 
 def _tibetan_high_plateau(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """High plateau elevation floor carved by sinusoidal valley beds."""
-    return (np.power(c, 1.5) * cb) + (b * (rb * np.sin(c * np.pi)))
+    floor = np.power(c, np.float32(1.5)) * np.float32(cb)
+    valleys = b * (np.float32(rb) * np.sin(c * _PI))
+    return floor + valleys
 
 
 def _razor_ridge(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Squared base detail creating acute granite ridge crests."""
-    return (c * cb) + (rb * c * (b * b))
+    return (c * np.float32(cb)) + (np.float32(rb) * c * (b * b))
 
 
 def _inverted_canyonlands(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Inverted crust envelope carving steep river canyons."""
-    return (c * cb) + (rb * (1.0 - (c * (1.0 - b))))
+    canyon = _ONE - (c * (_ONE - b))
+    return (c * np.float32(cb)) + (np.float32(rb) * canyon)
 
 
 def _soft_natural_saturation(
-    b: NDArray,
-    r: NDArray,
-    c: NDArray,
+    b: NDArray[np.float32],
+    r: NDArray[np.float32],
+    c: NDArray[np.float32],
     cb: float,
     rb: float,
-) -> NDArray:
+) -> NDArray[np.float32]:
     """Hyperbolic tangent non-linear organic saturation curve."""
-    return np.tanh(2.5 * c * b) * 0.95
+    return np.tanh(np.float32(2.5) * c * b) * np.float32(0.95)
 
 
 FORMULA_CATALOG: List[FormulaPreset] = [

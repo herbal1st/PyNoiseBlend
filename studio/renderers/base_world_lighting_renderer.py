@@ -42,6 +42,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
         self._last_tile_size: int = state.tile_size
         self._last_tile_stepping: bool = state.tile_stepping_enabled
         self._last_chamfer_active: bool = state.is_chamfer_active
+        self._last_chamfer_ratio: float = state.chamfer_ratio
         self._last_crust_budget: float = state.crust_budget
         self._last_relief_budget: float = state.relief_budget
         self._last_struct_sig: Tuple = self._compute_struct_signature(state)
@@ -285,17 +286,13 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             2,
         )
 
-        hdr_surf = self.font.render(
-            title, True, theme.COLOR_HUD_TEXT_ACTIVE
-        )
+        hdr_surf = self.render_text(title, theme.COLOR_HUD_TEXT_ACTIVE)
         self.screen.blit(hdr_surf, (x + pad, y + pad))
 
         hitboxes.clear()
         for idx, (row_id, row_lbl) in enumerate(rows):
             ry = y + pad + ((idx + 1) * line_h)
-            lbl_surf = self.font.render(
-                row_lbl, True, theme.COLOR_HUD_TEXT_NORMAL
-            )
+            lbl_surf = self.render_text(row_lbl, theme.COLOR_HUD_TEXT_NORMAL)
             self.screen.blit(lbl_surf, (x + pad, ry))
 
             cx = x + pad + lbl_w
@@ -317,7 +314,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
                 if is_focused
                 else theme.COLOR_HUD_TEXT_NORMAL
             )
-            val_surf = self.font.render(val_str, True, val_col)
+            val_surf = self.render_text(val_str, val_col)
             self.screen.blit(val_surf, (cx + 4, ry))
 
     def _resolve_world_source(
@@ -457,6 +454,9 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
         )
         net_changed = state.net_enabled != self._last_net_enabled
         chamfer_changed = chamfer_active != self._last_chamfer_active
+        ratio_changed = (
+            abs(state.chamfer_ratio - self._last_chamfer_ratio) > 1e-4
+        )
         palette_changed = pal_name != self._last_palette_name
         budget_changed = (
             abs(state.crust_budget - self._last_crust_budget) > 1e-4
@@ -476,6 +476,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
             self._last_chamfer_active = chamfer_active
+            self._last_chamfer_ratio = state.chamfer_ratio
             self._last_crust_budget = state.crust_budget
             self._last_relief_budget = state.relief_budget
             return
@@ -505,7 +506,13 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             if not state.is_scrubbing:
                 self._mark_chunks_stale()
 
-        if tile_changed or net_changed or chamfer_changed or palette_changed:
+        if (
+            tile_changed
+            or net_changed
+            or chamfer_changed
+            or ratio_changed
+            or palette_changed
+        ):
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
@@ -520,6 +527,7 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
             self._last_chamfer_active = chamfer_active
+            self._last_chamfer_ratio = state.chamfer_ratio
 
         if palette_changed:
             self.provider.set_color_lut(active_lut)
@@ -534,6 +542,8 @@ class BaseWorldLightingRenderer(BaseChunkRenderer):
             self._invalidate_preview()
             self.atmosphere.clear_fallback_cache()
             self.chunk_manager.clear()
+        elif ratio_changed and not state.is_scrubbing:
+            self._mark_chunks_stale()
         elif net_changed or palette_changed:
             self._has_preview = False
             self.chunk_manager.rebake_all_surfaces(active_lut)

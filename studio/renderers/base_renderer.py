@@ -1,24 +1,77 @@
-"""Base rendering helpers and shared HUD card components."""
+"""Base rendering helpers, LRU text caching, and shared HUD components."""
 
+from collections import OrderedDict
 from typing import Dict, List, Optional, Tuple
 import pygame
 from studio import theme
+
+_TextCacheKey = Tuple[int, str, Tuple[int, int, int]]
+_SurfaceCacheKey = Tuple[int, int, Tuple[int, int, int, int]]
+
+_TEXT_CACHE: OrderedDict[_TextCacheKey, pygame.Surface] = OrderedDict()
+_MAX_TEXT_CACHE: int = 384
+_SURFACE_CACHE: OrderedDict[_SurfaceCacheKey, pygame.Surface] = OrderedDict()
+_MAX_SURFACE_CACHE: int = 48
+
+
+def render_text_cached(
+    font: pygame.font.Font,
+    text: str,
+    color: Tuple[int, int, int],
+) -> pygame.Surface:
+    """Renders and LRU-caches anti-aliased font surfaces by text/color."""
+    key: _TextCacheKey = (id(font), text, color)
+    cached = _TEXT_CACHE.get(key)
+    if cached is not None:
+        _TEXT_CACHE.move_to_end(key)
+        return cached
+
+    surf = font.render(text, True, color)
+    _TEXT_CACHE[key] = surf
+    if len(_TEXT_CACHE) > _MAX_TEXT_CACHE:
+        _TEXT_CACHE.popitem(last=False)
+    return surf
+
+
+def get_translucent_surface(
+    width: int,
+    height: int,
+    bg_rgba: Tuple[int, int, int, int],
+) -> pygame.Surface:
+    """Returns LRU-cached translucent SRCALPHA surface for size and RGBA."""
+    key: _SurfaceCacheKey = (width, height, bg_rgba)
+    cached = _SURFACE_CACHE.get(key)
+    if cached is not None:
+        _SURFACE_CACHE.move_to_end(key)
+        return cached
+
+    bg_surf = pygame.Surface((width, height), pygame.SRCALPHA)
+    bg_surf.fill(bg_rgba)
+    _SURFACE_CACHE[key] = bg_surf
+    if len(_SURFACE_CACHE) > _MAX_SURFACE_CACHE:
+        _SURFACE_CACHE.popitem(last=False)
+    return bg_surf
 
 
 class BaseRenderer:
     """Provides shared typography and padded HUD background blitting."""
 
     def __init__(self, screen: pygame.Surface) -> None:
-        """Initializes typography resources and card surface cache."""
+        """Initializes typography resources and viewport dimensions."""
         self.screen: pygame.Surface = screen
         self.width: int = screen.get_width()
         self.height: int = screen.get_height()
         self.font: pygame.font.Font = pygame.font.SysFont(
             "monospace", 13, bold=True
         )
-        self._card_bg_cache: Dict[
-            Tuple[int, int, Tuple[int, int, int, int]], pygame.Surface
-        ] = {}
+
+    def render_text(
+        self,
+        text: str,
+        color: Tuple[int, int, int],
+    ) -> pygame.Surface:
+        """Renders cached text surface using this renderer's font."""
+        return render_text_cached(self.font, text, color)
 
     def get_translucent_card_surface(
         self,
@@ -27,18 +80,7 @@ class BaseRenderer:
         bg_rgba: Tuple[int, int, int, int],
     ) -> pygame.Surface:
         """Returns cached translucent surface for given size and RGBA."""
-        key = (width, height, bg_rgba)
-        cached = self._card_bg_cache.get(key)
-        if cached is not None:
-            return cached
-
-        if len(self._card_bg_cache) >= 32:
-            self._card_bg_cache.clear()
-
-        bg_surf = pygame.Surface((width, height), pygame.SRCALPHA)
-        bg_surf.fill(bg_rgba)
-        self._card_bg_cache[key] = bg_surf
-        return bg_surf
+        return get_translucent_surface(width, height, bg_rgba)
 
     def draw_card(
         self,
@@ -51,9 +93,7 @@ class BaseRenderer:
         border_width: int = 2,
     ) -> int:
         """Renders dynamic auto-sizing card and returns its total height."""
-        rendered = [
-            self.font.render(text, True, color) for text, color in lines
-        ]
+        rendered = [self.render_text(text, color) for text, color in lines]
         line_h = self.font.get_linesize()
         max_w = max(surf.get_width() for surf in rendered)
 
@@ -93,11 +133,11 @@ class BaseRenderer:
         line2_str, line3_str = self._resolve_mode_control_lines(
             active_mode, extra_ctrl
         )
-        surf_line2 = self.font.render(
-            line2_str, True, theme.COLOR_HUD_TEXT_NORMAL
+        surf_line2 = self.render_text(
+            line2_str, theme.COLOR_HUD_TEXT_NORMAL
         )
         surf_line3 = (
-            self.font.render(line3_str, True, theme.COLOR_HUD_TEXT_NORMAL)
+            self.render_text(line3_str, theme.COLOR_HUD_TEXT_NORMAL)
             if line3_str
             else None
         )
@@ -144,12 +184,10 @@ class BaseRenderer:
             ("[6] Atmosphere", 6),
             ("[7] Ocean", 7),
         )
-        prefix_surf = self.font.render(
-            "STUDIO: ", True, theme.COLOR_HUD_TEXT_ACTIVE
+        prefix_surf = self.render_text(
+            "STUDIO: ", theme.COLOR_HUD_TEXT_ACTIVE
         )
-        pipe_surf = self.font.render(
-            " | ", True, theme.COLOR_HUD_TEXT_MUTED
-        )
+        pipe_surf = self.render_text(" | ", theme.COLOR_HUD_TEXT_MUTED)
 
         segments: List[Tuple[pygame.Surface, int, bool]] = [
             (prefix_surf, 0, False)
@@ -163,7 +201,7 @@ class BaseRenderer:
                 if is_active
                 else theme.COLOR_HUD_TEXT_NORMAL
             )
-            surf = self.font.render(lbl, True, color)
+            surf = self.render_text(lbl, color)
             segments.append((surf, mid, is_active))
 
         return segments

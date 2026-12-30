@@ -272,7 +272,7 @@ class Renderer2DSynth(BaseRenderer):
         ]
 
         rendered = [
-            (self.font.render(text, True, color), ch_id)
+            (self.render_text(text, color), ch_id)
             for text, color, ch_id in segments
         ]
         row1_w = sum(surf.get_width() for surf, _ in rendered)
@@ -283,8 +283,8 @@ class Renderer2DSynth(BaseRenderer):
             f"[ {state.crust_budget:.2f} C / {state.relief_budget:.2f} R ]"
         )
         bdg_col = col_active if is_bdg_focus else col_muted
-        bdg_lbl_surf = self.font.render(bdg_label, True, col_label)
-        bdg_val_surf = self.font.render(bdg_val, True, bdg_col)
+        bdg_lbl_surf = self.render_text(bdg_label, col_label)
+        bdg_val_surf = self.render_text(bdg_val, bdg_col)
         row2_w = bdg_lbl_surf.get_width() + bdg_val_surf.get_width()
 
         box_w = max(row1_w, row2_w) + (pad * 2)

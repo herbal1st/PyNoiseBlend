@@ -1,15 +1,19 @@
-"""Vectorized tile corner chamfering engine using cached corner stamps."""
+"""Vectorized tile corner chamfering engine using surfarray block masking."""
 
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 import numpy as np
 from numpy.typing import NDArray
 import pygame
 
-_CornerStamps = Tuple[pygame.Surface, pygame.Surface,
-                      pygame.Surface, pygame.Surface]
-_StampCacheKey = Tuple[int, int, int, int]
-_STAMP_CACHE: Dict[_StampCacheKey, Tuple[_CornerStamps, ...]] = {}
-_MAX_STAMP_CACHE: int = 32
+_TriMasks = Tuple[
+    NDArray[np.bool_],
+    NDArray[np.bool_],
+    NDArray[np.bool_],
+    NDArray[np.bool_],
+]
+_TRI_CACHE: Dict[int, _TriMasks] = {}
+_COLOR_CACHE: Dict[Tuple[int, int], NDArray[np.uint8]] = {}
+_MAX_CACHE_ENTRIES: int = 32
 
 
 def apply_tile_chamfers(
@@ -70,100 +74,108 @@ def apply_tile_chamfers(
         & ((center != bottom_right) | (bottom > center))
     )
 
-    stamps = _get_corner_stamps(band_lut, band_id_lut, tile_size, d)
+    tri_tl, tri_tr, tri_bl, tri_br = _get_triangle_masks(d)
+    id_colors = _get_band_colors(band_lut, band_id_lut)
     off_far = tile_size - d
+    end_x = tw * tile_size
+    end_y = th * tile_size
 
-    _draw_corner_patches(surface, tl_mask, top, stamps, tile_size, off_far, 0)
-    _draw_corner_patches(surface, tr_mask, top, stamps, tile_size, off_far, 1)
-    _draw_corner_patches(
-        surface, bl_mask, bottom, stamps, tile_size, off_far, 2
-    )
-    _draw_corner_patches(
-        surface, br_mask, bottom, stamps, tile_size, off_far, 3
-    )
+    surf_view = pygame.surfarray.pixels3d(surface)
+    try:
+        blocks = surf_view[:end_x, :end_y].reshape(
+            tw, tile_size, th, tile_size, 3
+        )
+        top_xy = top.T
+        bot_xy = bottom.T
+
+        _apply_corner_mask(
+            blocks[:, :d, :, :d, :], tl_mask.T, tri_tl, top_xy, id_colors
+        )
+        _apply_corner_mask(
+            blocks[:, off_far:, :, :d, :],
+            tr_mask.T,
+            tri_tr,
+            top_xy,
+            id_colors,
+        )
+        _apply_corner_mask(
+            blocks[:, :d, :, off_far:, :],
+            bl_mask.T,
+            tri_bl,
+            bot_xy,
+            id_colors,
+        )
+        _apply_corner_mask(
+            blocks[:, off_far:, :, off_far:, :],
+            br_mask.T,
+            tri_br,
+            bot_xy,
+            id_colors,
+        )
+    finally:
+        del surf_view
 
 
-def _get_corner_stamps(
-    band_lut: NDArray[np.uint8],
-    band_id_lut: NDArray[np.uint8],
-    tile_size: int,
-    d: int,
-) -> Tuple[_CornerStamps, ...]:
-    """Pre-renders and caches 4 corner triangle stamps per band ID."""
-    cache_key: _StampCacheKey = (id(band_id_lut), id(band_lut), tile_size, d)
-    cached = _STAMP_CACHE.get(cache_key)
+def _get_triangle_masks(d: int) -> _TriMasks:
+    """Builds and caches 4 (d, d) boolean corner triangle masks."""
+    cached = _TRI_CACHE.get(d)
     if cached is not None:
         return cached
 
-    if len(_STAMP_CACHE) >= _MAX_STAMP_CACHE:
-        _STAMP_CACHE.clear()
+    if len(_TRI_CACHE) >= _MAX_CACHE_ENTRIES:
+        _TRI_CACHE.clear()
+
+    coords = np.arange(d, dtype=np.int32)
+    xs, ys = np.meshgrid(coords, coords, indexing="ij")
+    tri_tl = (xs + ys) < d
+    tri_tr = ys <= xs
+    tri_bl = xs <= ys
+    tri_br = (xs + ys) >= (d - 1)
+
+    masks: _TriMasks = (tri_tl, tri_tr, tri_bl, tri_br)
+    _TRI_CACHE[d] = masks
+    return masks
+
+
+def _get_band_colors(
+    band_lut: NDArray[np.uint8],
+    band_id_lut: NDArray[np.uint8],
+) -> NDArray[np.uint8]:
+    """Extracts and caches compact (max_id + 1, 3) RGB color lookup."""
+    cache_key = (id(band_id_lut), id(band_lut))
+    cached = _COLOR_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    if len(_COLOR_CACHE) >= _MAX_CACHE_ENTRIES:
+        _COLOR_CACHE.clear()
 
     max_id = int(np.max(band_id_lut))
-    d_f = float(d)
-    pts_tl = [(0.0, 0.0), (d_f, 0.0), (0.0, d_f)]
-    pts_tr = [(d_f, 0.0), (0.0, 0.0), (d_f, d_f)]
-    pts_bl = [(0.0, d_f), (d_f, d_f), (0.0, 0.0)]
-    pts_br = [(d_f, d_f), (0.0, d_f), (d_f, 0.0)]
-
-    stamps_list: List[_CornerStamps] = []
+    colors = np.zeros((max_id + 1, 3), dtype=np.uint8)
     for bid in range(max_id + 1):
         matches = band_id_lut == bid
         if np.any(matches):
             slot = int(np.argmax(matches))
-            r, g, b = band_lut[slot]
-            color_rgba = (int(r), int(g), int(b), 255)
-        else:
-            color_rgba = (0, 0, 0, 255)
+            colors[bid] = band_lut[slot]
 
-        s_tl = pygame.Surface((d, d), pygame.SRCALPHA)
-        s_tr = pygame.Surface((d, d), pygame.SRCALPHA)
-        s_bl = pygame.Surface((d, d), pygame.SRCALPHA)
-        s_br = pygame.Surface((d, d), pygame.SRCALPHA)
-
-        if d == 1:
-            s_tl.fill(color_rgba)
-            s_tr.fill(color_rgba)
-            s_bl.fill(color_rgba)
-            s_br.fill(color_rgba)
-        else:
-            pygame.draw.polygon(s_tl, color_rgba, pts_tl)
-            pygame.draw.polygon(s_tr, color_rgba, pts_tr)
-            pygame.draw.polygon(s_bl, color_rgba, pts_bl)
-            pygame.draw.polygon(s_br, color_rgba, pts_br)
-
-        stamps_list.append((s_tl, s_tr, s_bl, s_br))
-
-    result = tuple(stamps_list)
-    _STAMP_CACHE[cache_key] = result
-    return result
+    _COLOR_CACHE[cache_key] = colors
+    return colors
 
 
-def _draw_corner_patches(
-    surface: pygame.Surface,
-    mask: NDArray[np.bool_],
-    neighbor_grid: NDArray[np.int32],
-    stamps: Tuple[_CornerStamps, ...],
-    tile_size: int,
-    off_far: int,
-    corner_idx: int,
+def _apply_corner_mask(
+    corner_view: NDArray[np.uint8],
+    mask_xy: NDArray[np.bool_],
+    tri_mask: NDArray[np.bool_],
+    neighbor_xy: NDArray[np.int32],
+    id_colors: NDArray[np.uint8],
 ) -> None:
-    """Blits cached corner stamps onto surface for active mask cells."""
-    lys, lxs = np.nonzero(mask)
-    if len(lys) == 0:
+    """Writes chamfer corner colors directly into 5D surface block view."""
+    if not np.any(mask_xy):
         return
 
-    is_right = corner_idx in (1, 3)
-    is_bottom = corner_idx in (2, 3)
-    num_stamps = len(stamps)
-
-    for ly, lx in zip(lys.tolist(), lxs.tolist()):
-        n_id = int(neighbor_grid[ly, lx])
-        if not (0 <= n_id < num_stamps):
-            continue
-
-        stamp = stamps[n_id][corner_idx]
-        tx = lx * tile_size
-        ty = ly * tile_size
-        px = tx + off_far if is_right else tx
-        py = ty + off_far if is_bottom else ty
-        surface.blit(stamp, (px, py))
+    colors_xy = id_colors[neighbor_xy]
+    full_mask = mask_xy[:, None, :, None] & tri_mask[None, :, None, :]
+    colors_bcast = np.broadcast_to(
+        colors_xy[:, None, :, None, :], corner_view.shape
+    )
+    np.copyto(corner_view, colors_bcast, where=full_mask[:, :, :, :, None])

@@ -91,7 +91,9 @@ DEFAULT_CHAMFER_RATIO         : Corner bevel size as a fraction of the active
                                 tile size, clamped between 1 pixel and 0.5x
                                 tile size. The default 0.29289 produces exact
                                 regular-octagon tiles; 0.5 produces 45-degree
-                                diamond bevels.
+                                diamond bevels. Can also be scrubbed live at
+                                runtime with [,] and [.] within [0.01 - 0.50]
+                                (preserving a 1-pixel minimum bevel).
                                 Metric: Tile-size fraction [0.0 - 0.5] (float).
 
 

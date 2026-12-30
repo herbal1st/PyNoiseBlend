@@ -205,6 +205,7 @@ class RendererOcean(BaseWorldLightingRenderer):
                     max(1, water_elev.shape[1] - 1)
                 )
 
+            bbox_pad = 0 if (is_native_1x or tile_sz > 1) else 1
             water_res = self.water_engine.evaluate(
                 elevation_grid=water_elev,
                 water_level=state.ocean_water_level,
@@ -218,17 +219,36 @@ class RendererOcean(BaseWorldLightingRenderer):
                 swash_strength=state.ocean_swash_strength,
                 cloud_surf_boost=state.ocean_cloud_surf,
                 cloud_noise=cloud_frame.raw_noise,
-                use_tight_bbox=is_native_1x,
+                use_tight_bbox=True,
+                bbox_pad=bbox_pad,
                 is_inverted=state.is_inverted,
             )
             if water_res is not None:
                 water_surf, wx0, wy0 = water_res
+                sub_w, sub_h = water_surf.get_size()
                 if is_native_1x:
                     self.screen.blit(water_surf, (wx0, wy0))
-                else:
-                    self._blit_rgba_overlay(
-                        water_surf, tile_sz, shift_x, shift_y
+                elif tile_sz > 1:
+                    scaled = pygame.transform.scale(
+                        water_surf, (sub_w * tile_sz, sub_h * tile_sz)
                     )
+                    self.screen.blit(
+                        scaled,
+                        ((wx0 * tile_sz) - shift_x, (wy0 * tile_sz) - shift_y),
+                    )
+                else:
+                    w_gh, w_gw = water_elev.shape
+                    sx = float(self.width) / float(w_gw)
+                    sy = float(self.height) / float(w_gh)
+                    dx0 = int(round(float(wx0) * sx))
+                    dy0 = int(round(float(wy0) * sy))
+                    dx1 = int(round(float(wx0 + sub_w) * sx))
+                    dy1 = int(round(float(wy0 + sub_h) * sy))
+                    dw = max(1, min(self.width - dx0, dx1 - dx0))
+                    dh = max(1, min(self.height - dy0, dy1 - dy0))
+                    dst_sub = self._rgba_scaled_surf.subsurface((0, 0, dw, dh))
+                    pygame.transform.smoothscale(water_surf, (dw, dh), dst_sub)
+                    self.screen.blit(dst_sub, (dx0, dy0))
 
         if not state.ocean_sea_shade and state.ocean_water_level > 0.001:
             fade_band = np.float32(0.02)

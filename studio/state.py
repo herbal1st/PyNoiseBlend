@@ -597,6 +597,15 @@ class StudioState:
         self.chamfer_enabled = not self.chamfer_enabled
         self.mark_discrete_change()
 
+    def adjust_chamfer_ratio(self, delta: float) -> None:
+        """Adjusts tile corner chamfer ratio within [0.01, 0.5] and scrubs."""
+        clamped = max(0.01, min(0.5, self.chamfer_ratio + delta))
+        if abs(clamped - self.chamfer_ratio) <= 1e-6:
+            return
+        self.chamfer_ratio = round(clamped, 5)
+        if self.is_chamfer_active:
+            self.mark_scrubbing()
+
     def toggle_perspective(self) -> None:
         """Toggles spatial perspective between standard/radial and warped."""
         self.is_warped = not self.is_warped

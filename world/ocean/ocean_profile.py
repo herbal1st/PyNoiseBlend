@@ -94,7 +94,7 @@ class OceanProfileLoader:
     ) -> OceanProfile:
         """Extracts and clamps parameters for a single ocean preset."""
         w_sub_raw = int(p_data.get("water_sub_sample", 2))
-        w_sub = max(1, min(8, w_sub_raw))
+        w_sub = max(1, min(4, w_sub_raw))
         w_lvl = max(
             OCEAN_WATER_LEVEL_MIN,
             min(

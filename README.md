@@ -136,11 +136,15 @@ Key Architectural Pillars:
 - Deferred Slope Gradients: In Mode 4, WorldChunkProvider skips slope math
   (np.gradient) and its 1-pixel border halo unless lighting or tiled contour
   lines actually need them—reclaiming ~25-30% chunk bake speed.
-- Single-Pass 3D Solar Hillshading & Hybrid Gradient Sampling: Mode 5 computes
-  3D sunlight direction (compass azimuth + sun altitude), shadow/highlight
-  intensities, adjustable neutral exposure, and sky tinting on a tunable
-  lightmap grid (1x-16x), multiplying it over the screen in one single
-  pygame.BLEND_MULT pass. Unloaded chunk areas blend seamlessly with
+- Strict 32-Bit Float Pipeline & In-Place Lightmaps: All noise engines,
+  terrain formulas, cloud evaluation, coastal surf, and contour math stay
+  strictly in 32-bit floats (float32) end-to-end without accidental 64-bit
+  promotion, doubling SIMD vector throughput and halving memory bandwidth.
+  Mode 5 computes 3D sunlight direction (compass azimuth + sun altitude),
+  shadow/highlight intensities, adjustable neutral exposure, and sky tinting
+  on a tunable lightmap grid (1x-16x) using reusable in-place scratch buffers
+  (zero per-frame temporary array allocations), multiplying it over the screen
+  in one pygame.BLEND_MULT pass. Unloaded chunk areas blend seamlessly with
   world-anchored slopes from the preview so shadows never slip during panning
   or live sun orbits.
 - Living Atmosphere & Wind Dynamics (Mode 6):
@@ -158,9 +162,11 @@ Key Architectural Pillars:
 - Decoupled Ocean & Coastal Hydrology (Mode 7):
   * Dedicated Coastal Surf Engine: Completely decoupled into its own YAML
     presets (profiles/ocean.yaml) and mode, running on an independent divider
-    (WATER SUB: 1x, 2x, 4x, 8x; default 2x). Surf math evaluates strictly on
+    (WATER SUB: 1x, 2x, 4x; default 2x). Surf math evaluates strictly on
     visible coastal pixels via masked index arrays, tapers waterline alpha to
-    prevent stair-step edges, and blits through a tight bounding box.
+    prevent stair-step edges, and slices/scales strictly within a tight
+    coastal bounding box across all water resolutions (skipping empty land
+    and deep-sea pixels).
   * Bi-Directional Storm-Surf Coupling: CLD SURF modulates surf width,
     brightness, and swash reach bi-directionally around the cloud field's
     midpoint—swelling breaking rollers under storm cores and calming bays
@@ -545,10 +551,13 @@ The Modular Studio Architecture (studio/):
   delegating to the tuners.
 
 Shared Base & Chunk Renderers (studio/renderers/):
-- BaseRenderer (base_renderer.py): Provides shared monospace typography,
-  auto-sizing HUD cards backed by a bounded translucent surface cache (avoiding
-  per-frame alpha surface allocations), and the adaptive studio footer (2-line
-  shortcut bar in Modes 1–2, 3-line navigation/editing dock in Modes 3–7).
+- BaseRenderer (base_renderer.py): Provides shared monospace typography, a
+  bounded OrderedDict LRU text-surface cache (render_text_cached), a shared
+  translucent SRCALPHA surface cache (get_translucent_surface) reused across
+  HUD cards, Control Decks, the Parameter Matrix, and the Save/Load modal
+  (eliminating per-frame font rasterization and alpha surface allocations for
+  static or unchanged labels), and the adaptive studio footer (2-line shortcut
+  bar in Modes 1-2, 3-line navigation/editing dock in Modes 3-7).
 - BaseChunkRenderer (base_chunk_renderer.py): Extends BaseRenderer for Modes
   3, 4, 5, 6, and 7, managing coarse live previews, culled isoline previews,
   world-locked tile previews, world-origin tracking for hybrid lighting, and
@@ -687,9 +696,11 @@ The 7 Studio Viewports (studio/renderers/):
      world/ocean/water_engine.py, sharing live terrain, 3D solar lighting, and
      Mode 6's CloudEngine instance.
    - Decoupled Coastal Surf Engine: Renders breaking surf on its own
-     independent divider (WATER SUB: 1x, 2x, 4x, 8x). Evaluates only coastal
+     independent divider (WATER SUB: 1x, 2x, 4x). Evaluates only coastal
      pixels using masked index arrays, fades waterline alpha smoothly to
-     prevent stair-stepping, and blits through a tight bounding box.
+     prevent stair-stepping, and uses tight coastal bounding-box slicing
+     (with 1-cell padding in smooth mode to keep scaled edges clean) across
+     all water resolutions and Tile Mode.
    - Smooth Sea Shading & Cloud Preview: SEA SHADE toggles underwater terrain
      hillshading (OFF by default, smoothly flattening terrain slopes below
      Water Level while keeping day/night ambient tinting and cloud shadows).
@@ -727,15 +738,19 @@ contours, tiled grid evaluation aligns blocks to global tile boundaries and
 slices by the exact sub-tile remainder, keeping retro pixel blocks and chunk
 seams locked cleanly to world coordinates during panning with zero jitter.
 
-Tile Corner Chamfering (Key [T], core/chamfer_engine.py):
+Tile Corner Chamfering (Key [T], Keys [, / .], core/chamfer_engine.py):
 When Tile Stepping ([SPACE]), Banded Palette Mode ([G]), and standard non-Net
 view are active, pressing [T] rounds sharp tile corners with 45-degree
 triangular chamfers (defaulting to a regular-octagon ratio of 0.29289, clamped
-between 1px and 0.5x tile_size). To stay fast, ChamferEngine pre-renders tiny
-4-corner transparent triangle stamps once per color band and stamps them over
-a 1-tile border halo around each chunk and live preview. Each corner checks its
-own 2x2 diagonal neighbors using canonical band IDs so diagonal ridges bridge
-cleanly without pinwheel artifacts.
+between 1px and 0.5x tile_size). Holding [,] or [.] continuously shrinks or
+grows the bevel ratio live at runtime within [0.01, 0.50] (always preserving
+at least a 1-pixel chamfer), engaging fast live scrubbing and settling back
+to crisp chunks on release. To stay fast even at 4px tiles, ChamferEngine
+caches 4 tiny (d x d) boolean triangle masks per bevel size and writes
+neighbor band colors directly into a zero-copy 5D surfarray tile-block view
+in four vectorized NumPy passes—with zero Python loops or individual stamp
+blits. Each corner checks its own 2x2 diagonal neighbors using canonical band
+IDs so diagonal ridges bridge cleanly without pinwheel artifacts.
 
 
 [8.0 SHARED TOPOGRAPHICAL RELIEF NET (ISOLINE ENGINE)]
@@ -858,6 +873,8 @@ VIEWPORT & GENERAL NAVIGATION:
     SPACE / SHIFT+SPACE : Step tile size coarser / finer (OFF -> 4 -> 8 -> 16).
     T                   : Toggle Tile Corner Chamfering (active in Tile Mode
                           when Banded Mode [G] is on and Net [N] is off).
+    , / .               : Continuously shrink / grow Tile Corner Chamfer bevel
+                          ratio while Chamfering ([T]) is active (min 1px).
 
     C / SHIFT + C       : Cycle active color palette forward / backward.
 
@@ -1045,7 +1062,7 @@ pynoiseblend/
 │   └── world.yaml                # World builds (seed & noise layer bindings)
 │
 ├── core/                         # Mathematical & Procedural Kernel (Pure NumPy)
-│   ├── chamfer_engine.py         # Pre-rendered 4-corner tile chamfer kernel
+│   ├── chamfer_engine.py         # Vectorized 5D surfarray tile chamfer kernel
 │   ├── contour_engine.py         # Slope-normalized, culled & tile isoline kernel
 │   ├── formulas.py               # Master 11-formula catalog, presets & 2D specs
 │   └── wave_synthesizer.py       # 1D/2D wave math, dynamic centers & meshes
@@ -1073,7 +1090,7 @@ pynoiseblend/
 │   │   ├── height_shadow_engine.py # 3D solar dot-product & lightmap kernel
 │   │   ├── lighting_profile.py   # LightingProfile data model & YAML loader
 │   │   ├── time_clock.py         # Normalized orbit clock & pause controller
-│   │   └── viewport_height_sampler.py # Chunk & fallback slope/elev strider
+│   │   └── viewport_height_sampler.py # Hoisted chunk & fallback slope/elev sampler
 │   │
 │   ├── ocean/                    # Ocean & Coastal Hydrology Subsystem
 │   │   ├── ocean_profile.py      # OceanProfile data model & YAML loader

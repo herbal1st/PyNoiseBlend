@@ -12,6 +12,12 @@ from utils.resampler import bilinear_resample_2d
 from world.atmosphere.atmosphere_profile import AtmosphereProfile
 
 _MAX_SHADOW_OFFSET: float = 180.0
+_ZERO: np.float32 = np.float32(0.0)
+_HALF: np.float32 = np.float32(0.5)
+_ONE: np.float32 = np.float32(1.0)
+_TWO: np.float32 = np.float32(2.0)
+_THREE: np.float32 = np.float32(3.0)
+_BYTE_MAX: np.float32 = np.float32(255.0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,7 +226,11 @@ class CloudEngine:
             shd_density = self._apply_threshold(
                 raw_shd, bias, thresh, eff_sharp
             )
-            np.multiply(shd_density, shadow_strength, out=self._shadow_buf)
+            np.multiply(
+                shd_density,
+                np.float32(shadow_strength),
+                out=self._shadow_buf,
+            )
             shadow_mask = self._shadow_buf
 
         cloud_surf: Optional[pygame.Surface] = None
@@ -299,7 +309,7 @@ class CloudEngine:
 
         top = n00 + ((n10 - n00) * wx)
         bot = n01 + ((n11 - n01) * wx)
-        return (top + ((bot - top) * wy)).astype(np.float32)
+        return top + ((bot - top) * wy)
 
     def _sample_padded_cloud_noise(
         self,
@@ -312,8 +322,9 @@ class CloudEngine:
         cloud_octaves: int,
     ) -> NDArray[np.float32]:
         """Samples 1-3 octave ValueNoise with secondary morphing drift."""
-        wx = ox + (np.arange(w, dtype=np.float32) * np.float32(step))
-        wy = oy + (np.arange(h, dtype=np.float32) * np.float32(step))
+        step_f = np.float32(step)
+        wx = np.float32(ox) + (np.arange(w, dtype=np.float32) * step_f)
+        wy = np.float32(oy) + (np.arange(h, dtype=np.float32) * step_f)
         xm, ym = np.meshgrid(wx, wy)
 
         inv_scale = np.float32(1.0 / max(10.0, cloud_scale))
@@ -321,23 +332,25 @@ class CloudEngine:
         sy = (ym - np.float32(self._wind_offset_y)) * inv_scale
 
         field = self._cloud_noise.evaluate(sx, sy)
-        total_amp = 1.0
+        total_amp = np.float32(1.0)
 
         if cloud_octaves >= 2:
             t_shift = np.float32(self._turb_offset * 0.5) * inv_scale
+            oct2_freq = np.float32(2.1)
             f2 = self._cloud_noise.evaluate(
-                (sx * 2.1) + t_shift, (sy * 2.1) - t_shift
+                (sx * oct2_freq) + t_shift, (sy * oct2_freq) - t_shift
             )
-            field = field + (f2 * 0.5)
-            total_amp += 0.5
+            field = field + (f2 * _HALF)
+            total_amp = np.float32(float(total_amp) + 0.5)
 
         if cloud_octaves >= 3:
-            f3 = self._cloud_noise.evaluate(sx * 4.3, sy * 4.3)
-            field = field + (f3 * 0.25)
-            total_amp += 0.25
+            oct3_freq = np.float32(4.3)
+            f3 = self._cloud_noise.evaluate(sx * oct3_freq, sy * oct3_freq)
+            field = field + (f3 * np.float32(0.25))
+            total_amp = np.float32(float(total_amp) + 0.25)
 
-        norm = (field / np.float32(total_amp) + 1.0) * 0.5
-        return np.clip(norm, 0.0, 1.0).astype(np.float32)
+        norm = ((field / total_amp) + _ONE) * _HALF
+        return np.clip(norm, _ZERO, _ONE)
 
     def _compute_climate_bias(
         self,
@@ -351,25 +364,28 @@ class CloudEngine:
         uplift_weight: float,
     ) -> NDArray[np.float32]:
         """Combines static regional moisture with smoothed terrain uplift."""
-        wx = origin_x + (
-            np.arange(grid_w, dtype=np.float32) * np.float32(step)
+        step_f = np.float32(step)
+        wx = np.float32(origin_x) + (
+            np.arange(grid_w, dtype=np.float32) * step_f
         )
-        wy = origin_y + (
-            np.arange(grid_h, dtype=np.float32) * np.float32(step)
+        wy = np.float32(origin_y) + (
+            np.arange(grid_h, dtype=np.float32) * step_f
         )
         xm, ym = np.meshgrid(wx, wy)
 
         inv_m = np.float32(1.0 / max(100.0, self.profile.moisture_scale))
         m_raw = self._moisture_noise.evaluate(xm * inv_m, ym * inv_m)
-        m_norm = (m_raw + 1.0) * 0.5
-        bias = (m_norm - 0.5) * np.float32(moisture_weight)
+        m_norm = (m_raw + _ONE) * _HALF
+        bias = (m_norm - _HALF) * np.float32(moisture_weight)
 
         if elevation_grid is not None and uplift_weight > 0.0:
             smoothed = self._smooth_elevation_halo(elevation_grid)
-            uplift = np.clip((smoothed - 0.48) * 1.8, 0.0, 1.0)
+            uplift = np.clip(
+                (smoothed - np.float32(0.48)) * np.float32(1.8), _ZERO, _ONE
+            )
             bias = bias + (uplift * np.float32(uplift_weight))
 
-        return bias.astype(np.float32)
+        return bias
 
     @staticmethod
     def _smooth_elevation_halo(
@@ -386,6 +402,7 @@ class CloudEngine:
         trimmed = elevation_grid[: bh * stride, : bw * stride]
         coarse = trimmed.reshape(bh, stride, bw, stride).mean(axis=(1, 3))
         coarse_f = coarse.astype(np.float32)
+        inv_nine = np.float32(1.0 / 9.0)
 
         for _ in range(2):
             p = np.pad(coarse_f, 1, mode="edge")
@@ -399,7 +416,7 @@ class CloudEngine:
                 + p[2:, :-2]
                 + p[2:, 1:-1]
                 + p[2:, 2:]
-            ) * np.float32(1.0 / 9.0)
+            ) * inv_nine
 
         return bilinear_resample_2d(coarse_f, grid_h, grid_w)
 
@@ -411,8 +428,10 @@ class CloudEngine:
         sharpness: float,
     ) -> NDArray[np.float32]:
         """Applies smoothstep condensation threshold to cloud density."""
-        t = np.clip((noise + bias - thresh) * sharpness, 0.0, 1.0)
-        return (t * t * (3.0 - (2.0 * t))).astype(np.float32)
+        thresh_f = np.float32(thresh)
+        sharp_f = np.float32(sharpness)
+        t = np.clip((noise + bias - thresh_f) * sharp_f, _ZERO, _ONE)
+        return t * t * (_THREE - (_TWO * t))
 
     @staticmethod
     def _compute_core_thickness(
@@ -421,10 +440,11 @@ class CloudEngine:
         thresh: float,
     ) -> NDArray[np.float32]:
         """Computes smooth optical thickness for cloud core darkening."""
-        t = np.clip((noise + bias - thresh) * np.float32(2.2), 0.0, 1.0)
-        return (t * t * (np.float32(3.0) - (np.float32(2.0) * t))).astype(
-            np.float32
+        thresh_f = np.float32(thresh)
+        t = np.clip(
+            (noise + bias - thresh_f) * np.float32(2.2), _ZERO, _ONE
         )
+        return t * t * (_THREE - (_TWO * t))
 
     def _bake_cloud_surface(
         self,
@@ -445,30 +465,34 @@ class CloudEngine:
         az_rad = math.radians(azimuth_deg)
         alt_rad = math.radians(max(0.0, min(90.0, altitude_deg)))
         cos_alt = math.cos(alt_rad)
-        lx = math.cos(az_rad) * cos_alt
-        ly = math.sin(az_rad) * cos_alt
+        lx = np.float32(math.cos(az_rad) * cos_alt)
+        ly = np.float32(math.sin(az_rad) * cos_alt)
 
-        slope_lit = ((gx_c * lx) + (gy_c * ly)) * (2.6 * shade_str)
+        slope_scale = np.float32(2.6 * shade_str)
+        slope_lit = ((gx_c * lx) + (gy_c * ly)) * slope_scale
+        core_atten = thickness * np.float32(0.42 * shade_str)
         illum = np.clip(
-            0.86 + slope_lit - (thickness * 0.42 * shade_str), 0.24, 1.0
+            np.float32(0.86) + slope_lit - core_atten,
+            np.float32(0.24),
+            _ONE,
         )
 
         amb_r, amb_g, amb_b = ambient_rgb
-        tint_r = 255.0 * 0.45 + float(amb_r) * 0.55
-        tint_g = 255.0 * 0.45 + float(amb_g) * 0.55
-        tint_b = 255.0 * 0.45 + float(amb_b) * 0.55
+        tint_r = np.float32((255.0 * 0.45) + (float(amb_r) * 0.55))
+        tint_g = np.float32((255.0 * 0.45) + (float(amb_g) * 0.55))
+        tint_b = np.float32((255.0 * 0.45) + (float(amb_b) * 0.55))
 
-        self._rgb_buf[:, :, 0] = np.clip(illum * tint_r, 0.0, 255.0).astype(
-            np.uint8
-        )
-        self._rgb_buf[:, :, 1] = np.clip(illum * tint_g, 0.0, 255.0).astype(
-            np.uint8
-        )
-        self._rgb_buf[:, :, 2] = np.clip(illum * tint_b, 0.0, 255.0).astype(
-            np.uint8
-        )
-        alpha = density * (255.0 * opacity)
-        self._alpha_buf[:] = np.clip(alpha, 0.0, 255.0).astype(np.uint8)
+        self._rgb_buf[:, :, 0] = np.clip(
+            illum * tint_r, _ZERO, _BYTE_MAX
+        ).astype(np.uint8)
+        self._rgb_buf[:, :, 1] = np.clip(
+            illum * tint_g, _ZERO, _BYTE_MAX
+        ).astype(np.uint8)
+        self._rgb_buf[:, :, 2] = np.clip(
+            illum * tint_b, _ZERO, _BYTE_MAX
+        ).astype(np.uint8)
+        alpha = density * np.float32(255.0 * opacity)
+        self._alpha_buf[:] = np.clip(alpha, _ZERO, _BYTE_MAX).astype(np.uint8)
 
         rgb_view = pygame.surfarray.pixels3d(self._cloud_surf)
         alpha_view = pygame.surfarray.pixels_alpha(self._cloud_surf)

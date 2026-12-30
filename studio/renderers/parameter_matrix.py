@@ -1,9 +1,13 @@
 """Interactive parameter matrix deck renderer for Modes 3 and 4."""
 
 import time
-from typing import Dict, Optional, Tuple
+from typing import Optional, Tuple
 import pygame
 from studio import theme
+from studio.renderers.base_renderer import (
+    get_translucent_surface,
+    render_text_cached,
+)
 from studio.state import StudioState
 from studio.tuners.matrix_tuner import (
     MATRIX_ROW_COUNT,
@@ -30,10 +34,6 @@ _BASE_ROWS: Tuple[Tuple[int, str], ...] = (
     (ROW_SEED, "SEED      :"),
 )
 
-_MATRIX_BG_CACHE: Dict[
-    Tuple[int, int, Tuple[int, int, int, int]], pygame.Surface
-] = {}
-
 
 def draw_parameter_matrix(
     screen: pygame.Surface,
@@ -54,7 +54,7 @@ def draw_parameter_matrix(
     total_rows = MATRIX_ROW_COUNT if is_mode_world else 7
     box_h = pad + ((total_rows + 1) * line_h) + pad
 
-    bg_surf = _get_matrix_bg_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
+    bg_surf = get_translucent_surface(box_w, box_h, theme.COLOR_HUD_CARD_2D)
     screen.blit(bg_surf, (x, y))
 
     pygame.draw.rect(
@@ -79,7 +79,9 @@ def draw_parameter_matrix(
 
     for row_idx, (row_id, row_lbl) in enumerate(rows):
         ry = y + pad + ((row_idx + 1) * line_h)
-        lbl_surf = font.render(row_lbl, True, theme.COLOR_HUD_TEXT_NORMAL)
+        lbl_surf = render_text_cached(
+            font, row_lbl, theme.COLOR_HUD_TEXT_NORMAL
+        )
         screen.blit(lbl_surf, (x + pad, ry))
 
         if row_id == ROW_WORLD and is_mode_world:
@@ -118,26 +120,6 @@ def draw_parameter_matrix(
     return box_h
 
 
-def _get_matrix_bg_surface(
-    width: int,
-    height: int,
-    bg_rgba: Tuple[int, int, int, int],
-) -> pygame.Surface:
-    """Returns cached translucent surface for parameter matrix deck."""
-    key = (width, height, bg_rgba)
-    cached = _MATRIX_BG_CACHE.get(key)
-    if cached is not None:
-        return cached
-
-    if len(_MATRIX_BG_CACHE) >= 8:
-        _MATRIX_BG_CACHE.clear()
-
-    bg_surf = pygame.Surface((width, height), pygame.SRCALPHA)
-    bg_surf.fill(bg_rgba)
-    _MATRIX_BG_CACHE[key] = bg_surf
-    return bg_surf
-
-
 def _draw_header_row(
     screen: pygame.Surface,
     font: pygame.font.Font,
@@ -152,7 +134,9 @@ def _draw_header_row(
 ) -> None:
     """Draws layer column headers and registers channel tab hitboxes."""
     hdr_y = y + pad
-    lbl_surf = font.render("LAYERS  :", True, theme.COLOR_HUD_TEXT_ACTIVE)
+    lbl_surf = render_text_cached(
+        font, "LAYERS  :", theme.COLOR_HUD_TEXT_ACTIVE
+    )
     screen.blit(lbl_surf, (x + pad, hdr_y))
 
     col_headers = (
@@ -176,7 +160,7 @@ def _draw_header_row(
                 else theme.COLOR_HUD_TEXT_NORMAL
             )
         )
-        t_surf = font.render(f"[ {hdr_text} ]", True, hdr_col)
+        t_surf = render_text_cached(font, f"[ {hdr_text} ]", hdr_col)
         screen.blit(t_surf, (cx + 4, hdr_y))
         state.channel_hitboxes[ch_id] = pygame.Rect(
             cx, hdr_y - 2, col_w - 4, line_h
@@ -228,7 +212,7 @@ def _draw_matrix_cell(
             else theme.COLOR_HUD_TEXT_NORMAL
         )
     )
-    t_surf = font.render(val_text, True, text_col)
+    t_surf = render_text_cached(font, val_text, text_col)
     screen.blit(t_surf, (cx + 4, ry))
 
 
@@ -267,7 +251,7 @@ def _draw_world_profile_cell(
             2,
         )
 
-    t_surf = font.render(val_text, True, text_col)
+    t_surf = render_text_cached(font, val_text, text_col)
     screen.blit(t_surf, (cx + 4, ry))
 
 
@@ -305,7 +289,7 @@ def _draw_budget_cell_wide(
             2,
         )
 
-    t_surf = font.render(val_text, True, text_col)
+    t_surf = render_text_cached(font, val_text, text_col)
     screen.blit(t_surf, (cx + 4, ry))
 
 
@@ -351,7 +335,7 @@ def _draw_world_seed_cell(
             2,
         )
 
-    t_surf = font.render(val_text, True, text_col)
+    t_surf = render_text_cached(font, val_text, text_col)
     screen.blit(t_surf, (cx + 4, ry))
 
 

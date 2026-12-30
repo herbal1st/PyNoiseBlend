@@ -203,23 +203,27 @@ def draw_contour_net_to_surface(
 ) -> None:
     """Draws pixel-constant isolines directly onto surface in-place."""
     surface.fill(bg_color)
-    step_f = float(max(1, int(round(intervals))))
+    step_f = np.float32(max(1, int(round(intervals))))
+    half_lw = np.float32(line_width * 0.5)
+    min_slope = np.float32(1e-4)
 
     gy, gx = np.gradient(heightfield_wh)
     slope_mag = np.hypot(gx, gy)
-    tolerance = (line_width * 0.5) * slope_mag * step_f
+    tolerance = half_lw * slope_mag * step_f
 
     np.multiply(heightfield_wh, step_f, out=scratch.work_a)
     np.rint(scratch.work_a, out=scratch.work_b)
     np.subtract(scratch.work_a, scratch.work_b, out=scratch.work_a)
     np.abs(scratch.work_a, out=scratch.work_a)
 
-    scratch.mask = (scratch.work_a <= tolerance) & (slope_mag >= 1e-4)
+    scratch.mask = (scratch.work_a <= tolerance) & (slope_mag >= min_slope)
     if not np.any(scratch.mask):
         return
 
     indices = np.clip(
-        heightfield_wh[scratch.mask] * 1023.0, 0.0, 1023.0
+        heightfield_wh[scratch.mask] * np.float32(1023.0),
+        np.float32(0.0),
+        np.float32(1023.0),
     ).astype(np.int32)
     colors = lut[indices]
 
@@ -244,7 +248,7 @@ def draw_culled_contour_net_to_surface(
     if src_w < 2 or src_h < 2:
         return
 
-    step_f = float(max(1, int(round(intervals))))
+    step_f = np.float32(max(1, int(round(intervals))))
     cx_idx, cy_idx = _find_active_cells(coarse_wh, step_f)
     if cx_idx.size == 0:
         return
@@ -266,11 +270,13 @@ def draw_culled_contour_net_to_surface(
 
     gy_v, gx_v = np.gradient(vals, axis=(1, 2))
     slope_v = np.hypot(gx_v, gy_v)
-    tolerance_v = (line_width * 0.5) * slope_v * step_f
+    half_lw = np.float32(line_width * 0.5)
+    min_slope = np.float32(1e-4)
+    tolerance_v = half_lw * slope_v * step_f
 
     scaled = vals * step_f
     diff = np.abs(scaled - np.rint(scaled))
-    mask = (diff <= tolerance_v) & (slope_v >= 1e-4)
+    mask = (diff <= tolerance_v) & (slope_v >= min_slope)
 
     hit_k, hit_bx, hit_by = np.nonzero(mask)
     if hit_k.size == 0:
@@ -280,7 +286,11 @@ def draw_culled_contour_net_to_surface(
     screen_y = plan.cell_sy[cy_idx[hit_k], hit_by]
     hit_vals = vals[hit_k, hit_bx, hit_by]
 
-    indices = np.clip(hit_vals * 1023.0, 0.0, 1023.0).astype(np.int32)
+    indices = np.clip(
+        hit_vals * np.float32(1023.0),
+        np.float32(0.0),
+        np.float32(1023.0),
+    ).astype(np.int32)
     colors = lut[indices]
 
     surf_view = pygame.surfarray.pixels3d(surface)
@@ -292,7 +302,7 @@ def draw_culled_contour_net_to_surface(
 
 def _find_active_cells(
     coarse_wh: NDArray[np.float32],
-    step_f: float,
+    step_f: np.float32,
 ) -> Tuple[NDArray[np.intp], NDArray[np.intp]]:
     """Identifies coarse cells whose bounds cross an integer contour line."""
     f00 = coarse_wh[:-1, :-1]
@@ -434,21 +444,25 @@ def _bake_band_contours(
     buffer: NDArray[np.uint8],
 ) -> None:
     """Marks continuous isolines via slope-normalized pixel width."""
-    step_f = float(max(1, int(round(intervals))))
+    step_f = np.float32(max(1, int(round(intervals))))
     scaled = heightfield * step_f
     nearest = np.rint(scaled)
 
     gy, gx = np.gradient(heightfield)
     slope_mag = np.hypot(gx, gy)
-    tolerance = (line_width * 0.5) * slope_mag * step_f
+    half_lw = np.float32(line_width * 0.5)
+    min_slope = np.float32(1e-4)
+    tolerance = half_lw * slope_mag * step_f
 
     contour_mask = (np.abs(scaled - nearest) <= tolerance) & (
-        slope_mag >= 1e-4
+        slope_mag >= min_slope
     )
     if not np.any(contour_mask):
         return
 
     indices = np.clip(
-        heightfield[contour_mask] * 1023.0, 0.0, 1023.0
+        heightfield[contour_mask] * np.float32(1023.0),
+        np.float32(0.0),
+        np.float32(1023.0),
     ).astype(np.int32)
     buffer[contour_mask] = lut[indices]

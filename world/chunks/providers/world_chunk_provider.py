@@ -508,6 +508,8 @@ class WorldChunkProvider(BaseChunkProvider):
         composite_sub: int = 1,
     ) -> NDArray[np.float32]:
         """Samples noise layers and routes them through active formula."""
+        dummy_zero = np.zeros((1, 1), dtype=np.float32)
+
         if tile_size > 1 or not upscale:
             b = self.base_noise.sample_grid(
                 ox, oy, width, height,
@@ -521,7 +523,7 @@ class WorldChunkProvider(BaseChunkProvider):
                     sub_factor=1, upscale=upscale,
                 )
                 if self.formula.uses_relief and self.macro_noise is not None
-                else np.zeros_like(b)
+                else dummy_zero
             )
             c = (
                 self.crust_noise.sample_grid(
@@ -530,12 +532,14 @@ class WorldChunkProvider(BaseChunkProvider):
                     sub_factor=1, upscale=upscale,
                 )
                 if self.formula.uses_crust and self.crust_noise is not None
-                else np.zeros_like(b)
+                else dummy_zero
             )
             raw = self.formula.func(
                 b, r, c, self.crust_budget, self.relief_budget
             )
-            return np.clip(raw, 0.0, 1.0).astype(np.float32)
+            return np.clip(
+                raw, np.float32(0.0), np.float32(1.0)
+            )
 
         base_sub = self.base_noise.profile.sub_sample_factor
         b = self._sample_layer_grid(
@@ -550,7 +554,7 @@ class WorldChunkProvider(BaseChunkProvider):
                 step, m_sub, composite_sub,
             )
         else:
-            r = np.zeros_like(b)
+            r = dummy_zero
 
         if self.formula.uses_crust and self.crust_noise is not None:
             c_sub = self.crust_noise.profile.sub_sample_factor
@@ -559,12 +563,12 @@ class WorldChunkProvider(BaseChunkProvider):
                 step, c_sub, composite_sub,
             )
         else:
-            c = np.zeros_like(b)
+            c = dummy_zero
 
         raw = self.formula.func(
             b, r, c, self.crust_budget, self.relief_budget
         )
-        return np.clip(raw, 0.0, 1.0).astype(np.float32)
+        return np.clip(raw, np.float32(0.0), np.float32(1.0))
 
     def _sample_layer_grid(
         self,

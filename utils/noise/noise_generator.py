@@ -297,24 +297,37 @@ class NoiseGenerator:
         y_mesh: NDArray[np.float32],
     ) -> NDArray[np.float32]:
         """Evaluates multi-octave FBM field across coordinate mesh."""
-        sx = x_mesh - self.offset_x if self.offset_x != 0.0 else x_mesh
-        sy = y_mesh - self.offset_y if self.offset_y != 0.0 else y_mesh
+        sx = (
+            x_mesh - np.float32(self.offset_x)
+            if self.offset_x != 0.0
+            else x_mesh
+        )
+        sy = (
+            y_mesh - np.float32(self.offset_y)
+            if self.offset_y != 0.0
+            else y_mesh
+        )
 
         eval_h, eval_w = sx.shape
         result = np.zeros((eval_h, eval_w), dtype=np.float32)
-        total_amp: float = 0.0
-        freq: float = 1.0 / max(0.001, self.profile.scale)
-        amp: float = 1.0
+        total_amp = np.float32(0.0)
+        freq = np.float32(1.0 / max(0.001, self.profile.scale))
+        amp = np.float32(1.0)
+        lacunarity = np.float32(self.profile.lacunarity)
+        decay = np.float32(self.profile.decay)
 
         for _ in range(max(1, self.profile.octaves)):
             layer = self.engine.evaluate(sx * freq, sy * freq)
             result += layer * amp
             total_amp += amp
-            freq *= self.profile.lacunarity
-            amp *= self.profile.decay
+            freq = np.float32(freq * lacunarity)
+            amp = np.float32(amp * decay)
 
         if total_amp > 0.0:
             result /= total_amp
 
-        normalized = (result + 1.0) * 0.5
-        return np.clip(normalized, 0.0, 1.0).astype(np.float32)
+        half = np.float32(0.5)
+        one = np.float32(1.0)
+        zero = np.float32(0.0)
+        normalized = (result + one) * half
+        return np.clip(normalized, zero, one)

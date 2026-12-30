@@ -76,6 +76,7 @@ class RendererWorld(BaseChunkRenderer):
         self._last_tile_stepping: bool = state.tile_stepping_enabled
         self._last_compute_gradients: bool = state.compute_gradients
         self._last_chamfer_active: bool = state.is_chamfer_active
+        self._last_chamfer_ratio: float = state.chamfer_ratio
 
     def render(self, state: StudioState, fps: float) -> None:
         """Syncs recipes, runs preview/refinement pipeline, and draws."""
@@ -184,9 +185,18 @@ class RendererWorld(BaseChunkRenderer):
         )
         net_changed = state.net_enabled != self._last_net_enabled
         chamfer_changed = chamfer_active != self._last_chamfer_active
+        ratio_changed = (
+            abs(state.chamfer_ratio - self._last_chamfer_ratio) > 1e-4
+        )
         palette_changed = pal_name != self._last_palette_name
 
-        if tile_changed or net_changed or chamfer_changed or palette_changed:
+        if (
+            tile_changed
+            or net_changed
+            or chamfer_changed
+            or ratio_changed
+            or palette_changed
+        ):
             self.provider.update_visual_settings(
                 net_enabled=state.net_enabled,
                 net_intervals=state.net_intervals,
@@ -201,6 +211,7 @@ class RendererWorld(BaseChunkRenderer):
             self._last_tile_size = state.tile_size
             self._last_tile_stepping = state.tile_stepping_enabled
             self._last_chamfer_active = chamfer_active
+            self._last_chamfer_ratio = state.chamfer_ratio
 
         if palette_changed:
             self.provider.set_color_lut(active_lut)
@@ -214,6 +225,8 @@ class RendererWorld(BaseChunkRenderer):
         if tile_changed or needs_tile_regen:
             self._invalidate_preview()
             self.chunk_manager.clear()
+        elif ratio_changed and not state.is_scrubbing:
+            self._mark_chunks_stale()
         elif net_changed or palette_changed:
             self._has_preview = False
             self.chunk_manager.rebake_all_surfaces(active_lut)

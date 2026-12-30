@@ -42,7 +42,7 @@ profiles:
 # ============================================================================
 #
 # water_enabled:         Enables animated shoreline surf overlays.
-# water_sub_sample:      Screen resolution divider for water [1, 2, 4, 8].
+# water_sub_sample:      Screen resolution divider for water [1, 2, 4].
 # water_level:           Elevation threshold for ocean/shoreline [0.0 - 0.90].
 # wave_speed:            Animation speed multiplier for coastal surf.
 # shore_foam_width:      Depth band below water_level for breaking surf.

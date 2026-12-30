@@ -2,11 +2,14 @@
 
 from dataclasses import dataclass
 import math
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
 from world.chunks.chunk_manager import ChunkManager
+
+_IndexOrSlice = Union[slice, NDArray[np.int32]]
+_ColSpan = Tuple[int, int, int, NDArray[np.int32], _IndexOrSlice]
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,8 +189,10 @@ class ViewportHeightSampler:
             return self._water_elev_buffer
 
         c_sz = chunk_manager.chunk_size
-        min_cx = math.floor(float(sample_wx[0]) / float(c_sz))
-        max_cx = math.floor(float(sample_wx[-1]) / float(c_sz))
+        col_spans = self._build_col_spans(sample_wx, c_sz)
+        if not col_spans:
+            return self._water_elev_buffer
+
         min_cy = math.floor(float(sample_wy[0]) / float(c_sz))
         max_cy = math.floor(float(sample_wy[-1]) / float(c_sz))
 
@@ -199,28 +204,19 @@ class ViewportHeightSampler:
                 continue
 
             sub_wy = sample_wy[y0:y1]
-            ly = (sub_wy - chk_wy)[:, None]
+            ly_sel = self._to_slice_or_index(sub_wy - chk_wy)
 
-            for cx in range(min_cx, max_cx + 1):
-                chk_wx = cx * c_sz
-                x0 = int(np.searchsorted(sample_wx, chk_wx, side="left"))
-                x1 = int(
-                    np.searchsorted(sample_wx, chk_wx + c_sz, side="left")
-                )
-                if x0 >= x1:
-                    continue
-
+            for cx, x0, x1, sub_wx, lx_sel in col_spans:
                 chunk = chunk_manager.chunks.get((cx, cy))
                 if chunk is None:
                     self._fill_missing_water_slice(
-                        x0, x1, y0, y1, sample_wx[x0:x1], sub_wy, fallback
+                        x0, x1, y0, y1, sub_wx, sub_wy, fallback
                     )
                     continue
 
-                lx = sample_wx[x0:x1] - chk_wx
-                self._water_elev_buffer[y0:y1, x0:x1] = chunk.elevation[
-                    ly, lx
-                ]
+                self._water_elev_buffer[y0:y1, x0:x1] = (
+                    self._read_chunk_region(chunk.elevation, ly_sel, lx_sel)
+                )
 
         return self._water_elev_buffer
 
@@ -240,8 +236,10 @@ class ViewportHeightSampler:
             return self._gx_buffer, self._gy_buffer, self._elev_buffer
 
         c_sz = chunk_manager.chunk_size
-        min_cx = math.floor(float(sample_wx[0]) / float(c_sz))
-        max_cx = math.floor(float(sample_wx[-1]) / float(c_sz))
+        col_spans = self._build_col_spans(sample_wx, c_sz)
+        if not col_spans:
+            return self._gx_buffer, self._gy_buffer, self._elev_buffer
+
         min_cy = math.floor(float(sample_wy[0]) / float(c_sz))
         max_cy = math.floor(float(sample_wy[-1]) / float(c_sz))
 
@@ -253,17 +251,9 @@ class ViewportHeightSampler:
                 continue
 
             sub_wy = sample_wy[y0:y1]
-            ly = (sub_wy - chk_wy)[:, None]
+            ly_sel = self._to_slice_or_index(sub_wy - chk_wy)
 
-            for cx in range(min_cx, max_cx + 1):
-                chk_wx = cx * c_sz
-                x0 = int(np.searchsorted(sample_wx, chk_wx, side="left"))
-                x1 = int(
-                    np.searchsorted(sample_wx, chk_wx + c_sz, side="left")
-                )
-                if x0 >= x1:
-                    continue
-
+            for cx, x0, x1, sub_wx, lx_sel in col_spans:
                 chunk = chunk_manager.chunks.get((cx, cy))
                 if chunk is None:
                     self._fill_missing_slice(
@@ -271,20 +261,78 @@ class ViewportHeightSampler:
                         x1,
                         y0,
                         y1,
-                        sample_wx[x0:x1],
+                        sub_wx,
                         sub_wy,
                         fallback,
                         include_elev,
                     )
                     continue
 
-                lx = sample_wx[x0:x1] - chk_wx
-                self._gx_buffer[y0:y1, x0:x1] = chunk.gx[ly, lx]
-                self._gy_buffer[y0:y1, x0:x1] = chunk.gy[ly, lx]
+                self._gx_buffer[y0:y1, x0:x1] = self._read_chunk_region(
+                    chunk.gx, ly_sel, lx_sel
+                )
+                self._gy_buffer[y0:y1, x0:x1] = self._read_chunk_region(
+                    chunk.gy, ly_sel, lx_sel
+                )
                 if include_elev:
-                    self._elev_buffer[y0:y1, x0:x1] = chunk.elevation[ly, lx]
+                    self._elev_buffer[y0:y1, x0:x1] = (
+                        self._read_chunk_region(
+                            chunk.elevation, ly_sel, lx_sel
+                        )
+                    )
 
         return self._gx_buffer, self._gy_buffer, self._elev_buffer
+
+    @classmethod
+    def _build_col_spans(
+        cls,
+        sample_wx: NDArray[np.int32],
+        c_sz: int,
+    ) -> List[_ColSpan]:
+        """Precomputes active chunk X-column spans and slice selectors."""
+        min_cx = math.floor(float(sample_wx[0]) / float(c_sz))
+        max_cx = math.floor(float(sample_wx[-1]) / float(c_sz))
+        spans: List[_ColSpan] = []
+
+        for cx in range(min_cx, max_cx + 1):
+            chk_wx = cx * c_sz
+            x0 = int(np.searchsorted(sample_wx, chk_wx, side="left"))
+            x1 = int(np.searchsorted(sample_wx, chk_wx + c_sz, side="left"))
+            if x0 >= x1:
+                continue
+            sub_wx = sample_wx[x0:x1]
+            lx_sel = cls._to_slice_or_index(sub_wx - chk_wx)
+            spans.append((cx, x0, x1, sub_wx, lx_sel))
+
+        return spans
+
+    @staticmethod
+    def _to_slice_or_index(local_coords: NDArray[np.int32]) -> _IndexOrSlice:
+        """Converts uniformly spaced local coordinates to a zero-copy slice."""
+        n = int(local_coords.size)
+        if n == 1:
+            start = int(local_coords[0])
+            return slice(start, start + 1)
+        step = int(local_coords[1] - local_coords[0])
+        if step > 0 and n == 2:
+            start = int(local_coords[0])
+            return slice(start, start + (2 * step), step)
+        if step > 0 and np.all((local_coords[1:] - local_coords[:-1]) == step):
+            start = int(local_coords[0])
+            stop = int(local_coords[-1]) + step
+            return slice(start, stop, step)
+        return local_coords
+
+    @staticmethod
+    def _read_chunk_region(
+        arr: NDArray[np.float32],
+        ly_sel: _IndexOrSlice,
+        lx_sel: _IndexOrSlice,
+    ) -> NDArray[np.float32]:
+        """Reads chunk sub-region via slice view or fancy indexing."""
+        if isinstance(ly_sel, np.ndarray) and isinstance(lx_sel, np.ndarray):
+            return arr[ly_sel[:, None], lx_sel[None, :]]
+        return arr[ly_sel, lx_sel]
 
     def _ensure_buffers(self, target_h: int, target_w: int) -> None:
         """Allocates persistent matrices when output size changes."""

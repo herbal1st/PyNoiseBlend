@@ -518,6 +518,13 @@ class InputHandler:
             if keys[pygame.K_d]:
                 state.cam_x += step
 
+        if state.is_chamfer_active and dt > 0.0:
+            shrink_chm = keys[pygame.K_COMMA]
+            grow_chm = keys[pygame.K_PERIOD]
+            if shrink_chm != grow_chm:
+                chm_dir = 1.0 if grow_chm else -1.0
+                state.adjust_chamfer_ratio(chm_dir * 0.25 * dt)
+
         move_left = keys[pygame.K_LEFT]
         move_right = keys[pygame.K_RIGHT]
         if move_left == move_right or dt <= 0.0:
